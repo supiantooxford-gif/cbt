@@ -160,7 +160,11 @@ cari "$BANK" "Bank Soal" "judul Bank Soal tampil"
 cari "$BANK" "Kunci Jawaban" "kunci jawaban tampil pada bank soal"
 cari "$BANK" "Unduh Word (.docx)" "tombol unduh Word tersedia"
 cari "$BANK" "Cetak Rapi" "tombol cetak tersedia"
-cari "$BANK" "Guru Penyusun" "saringan guru penyusun tersedia"
+# v1.24.0 (permintaan pemilik): akun guru HANYA melihat/mengunduh/mencetak soal dari ujian miliknya
+# sendiri — saringan "Guru Penyusun" dihapus dari layar guru (yang melihat seluruh bank soal sekolah
+# hanyalah operator). Rincian pemisahan data diuji di tests_cbt_bank_guru.sh.
+tidakk "$BANK" 'name="guru"' "saringan guru penyusun tidak ditampilkan pada akun guru"
+cari "$BANK" "ujian yang Anda buat sendiri" "bank soal guru hanya memuat soal miliknya sendiri"
 JUMLAH_BANK=$(sql "SELECT COUNT(*) FROM soal WHERE sekolah_id=1")
 # jumlah soal bank = jumlah soal di basis data (otomatis)
 if [ "$JUMLAH_BANK" -gt 0 ]; then ok "bank soal memuat $JUMLAH_BANK soal (otomatis dari ujian)"; else no "bank soal kosong"; fi

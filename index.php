@@ -110,10 +110,29 @@ $kelasN = (int) val('SELECT COUNT(*) FROM kelas WHERE sekolah_id = ?', [$sid], 0
 $guruN = (int) val('SELECT COUNT(*) FROM guru WHERE sekolah_id = ? AND aktif = 1', [$sid], 0);
 $siswaN = (int) val('SELECT COUNT(*) FROM siswa WHERE sekolah_id = ? AND aktif = 1', [$sid], 0);
 $mapelN = (int) val('SELECT COUNT(*) FROM mapel WHERE sekolah_id = ?', [$sid], 0);
-$ujianN = (int) val('SELECT COUNT(*) FROM ujian WHERE sekolah_id = ?', [$sid], 0);
-$aktifN = (int) val('SELECT COUNT(*) FROM ujian WHERE sekolah_id = ? AND status = ?', [$sid, 'aktif'], 0);
-$sesiN = (int) val("SELECT COUNT(*) FROM sesi_ujian WHERE sekolah_id = ? AND status IN ('selesai','dikumpulkan')", [$sid], 0);
-$perluKoreksi = (int) val("SELECT COUNT(*) FROM sesi_ujian WHERE sekolah_id = ? AND perlu_koreksi = 1 AND status IN ('selesai','dikumpulkan')", [$sid], 0);
+
+// 🚨 AKUN GURU hanya melihat angka & daftar ujian MILIKNYA SENDIRI (permintaan pemilik v1.24.0).
+// Operator (dan Super Admin dalam konteks sekolah) melihat seluruh sekolah. Pembatas ini WAJIB
+// dipakai juga oleh query "Ujian Terbaru" di bawah — jangan hanya menyaring tabelnya.
+$batasGuru = is_guru() ? max(0, (int) (guru_saya()['id'] ?? 0)) : 0;
+// Penjaga memakai PERAN (`is_guru()`), bukan `$batasGuru > 0`: akun guru yang belum tertaut ke baris
+// `guru` (guru_id kosong) HARUS melihat kosong, bukan malah melihat seluruh sekolah.
+if (is_guru()) {
+    $ujianN = (int) val('SELECT COUNT(*) FROM ujian WHERE sekolah_id = ? AND guru_id = ?', [$sid, $batasGuru], 0);
+    $aktifN = (int) val('SELECT COUNT(*) FROM ujian WHERE sekolah_id = ? AND guru_id = ? AND status = ?',
+        [$sid, $batasGuru, 'aktif'], 0);
+    $sesiN = (int) val("SELECT COUNT(*) FROM sesi_ujian su JOIN ujian uj ON uj.id = su.ujian_id
+        WHERE su.sekolah_id = ? AND uj.guru_id = ? AND su.status IN ('selesai','dikumpulkan')",
+        [$sid, $batasGuru], 0);
+    $perluKoreksi = (int) val("SELECT COUNT(*) FROM sesi_ujian su JOIN ujian uj ON uj.id = su.ujian_id
+        WHERE su.sekolah_id = ? AND uj.guru_id = ? AND su.perlu_koreksi = 1
+          AND su.status IN ('selesai','dikumpulkan')", [$sid, $batasGuru], 0);
+} else {
+    $ujianN = (int) val('SELECT COUNT(*) FROM ujian WHERE sekolah_id = ?', [$sid], 0);
+    $aktifN = (int) val('SELECT COUNT(*) FROM ujian WHERE sekolah_id = ? AND status = ?', [$sid, 'aktif'], 0);
+    $sesiN = (int) val("SELECT COUNT(*) FROM sesi_ujian WHERE sekolah_id = ? AND status IN ('selesai','dikumpulkan')", [$sid], 0);
+    $perluKoreksi = (int) val("SELECT COUNT(*) FROM sesi_ujian WHERE sekolah_id = ? AND perlu_koreksi = 1 AND status IN ('selesai','dikumpulkan')", [$sid], 0);
+}
 
 page_top('Dashboard');
 ?>
@@ -154,15 +173,24 @@ page_top('Dashboard');
 <?php endif; ?>
 
 <?php
-$ujianTerakhir = all("SELECT uj.*, m.nama AS mapel, g.nama AS guru,
+$sqlUjian = "SELECT uj.*, m.nama AS mapel, g.nama AS guru,
         (SELECT COUNT(*) FROM soal s WHERE s.ujian_id = uj.id) AS jumlah_soal,
         (SELECT COUNT(*) FROM sesi_ujian su WHERE su.ujian_id = uj.id AND su.status IN ('selesai','dikumpulkan')) AS peserta
     FROM ujian uj LEFT JOIN mapel m ON m.id = uj.mapel_id LEFT JOIN guru g ON g.id = uj.guru_id
-    WHERE uj.sekolah_id = ? ORDER BY uj.id DESC LIMIT 8", [$sid]);
+    WHERE uj.sekolah_id = ?";
+$paramUjian = [$sid];
+if (is_guru()) {
+    // Guru: HANYA ujian miliknya sendiri (jangan menampilkan ujian guru lain).
+    $sqlUjian .= ' AND uj.guru_id = ?';
+    $paramUjian[] = $batasGuru;
+}
+$sqlUjian .= ' ORDER BY uj.id DESC LIMIT 8';
+$ujianTerakhir = all($sqlUjian, $paramUjian);
 ?>
 <div class="card">
   <div class="card-head">
     <h3>Ujian Terbaru</h3>
+    <?php if (is_guru()): ?><div class="sub">Hanya ujian yang Anda buat</div><?php endif; ?>
     <div class="kanan">
       <?php if (is_guru()): ?>
         <a class="btn btn-sm btn-utama" href="ujian_edit.php">Buat Ujian Baru</a>

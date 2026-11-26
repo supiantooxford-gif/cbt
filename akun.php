@@ -31,7 +31,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif ($baru !== $ulang) {
             flash('Ulangi kata sandi baru tidak sama.', 'err');
         } else {
-            q('UPDATE users SET password = ? WHERE id = ?', [password_hash($baru, PASSWORD_DEFAULT), (int) $u['id']]);
+            // `sandi_info` dikosongkan: sandi pilihan sendiri tidak boleh dicetak/dibagikan lagi.
+            q('UPDATE users SET password = ?, sandi_info = NULL WHERE id = ?',
+                [password_hash($baru, PASSWORD_DEFAULT), (int) $u['id']]);
             flash('Kata sandi berhasil diganti.', 'ok');
         }
     }

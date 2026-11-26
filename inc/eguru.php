@@ -155,7 +155,13 @@ function eguru_akun_guru_sinkron(array $guruCbt, array $akunEguru, int $sid, str
         $uname = $akunEguru['username'] ?? '';
         $hash = $akunEguru['hash'] ?? '';
         if ($hash === '') {
-            $hash = password_hash('guru123', PASSWORD_DEFAULT);
+            // Sandi awal guru (guru123) — dihitung SEKALI per permintaan (bcrypt ±60 ms/akun),
+            // sama seperti sandi awal siswa; lihat catatan kinerja pada `eguru_tarik()`.
+            static $hashGuru123 = null;
+            if ($hashGuru123 === null) {
+                $hashGuru123 = password_hash('guru123', PASSWORD_DEFAULT);
+            }
+            $hash = $hashGuru123;
         }
         // Nama pengguna e-GURU dipakai APA ADANYA bila masih bebas; hanya bila sudah dipakai akun
         // lain di CBT dibuat variasi unik (dan hal itu dilaporkan pada ringkasan penarikan).
@@ -436,22 +442,117 @@ function eguru_status_pasangan(?array $cbt): array
 }
 
 /**
+ * Apakah basis data e-GURU yang dibaca memuat kolom status aktivasi (`sekolah.aktivasi` dan
+ * `sekolah.aktif_sampai`)?
+ *
+ * Basis data e-GURU versi lama (dan fixture uji kecil) tidak memilikinya. Dalam keadaan itu
+ * penyaringan "hanya lembaga yang sudah aktivasi" tidak dapat dikerjakan, sehingga SELURUH
+ * lembaga ditampilkan seperti perilaku sebelumnya — menu Tarik Data tidak boleh mendadak kosong
+ * hanya karena kolomnya belum ada.
+ */
+function eguru_kolom_aktivasi(): bool
+{
+    static $ada = null;
+    if ($ada !== null) {
+        return $ada;
+    }
+    $ada = false;
+    if (eguru_koneksi() === null) {
+        return $ada;
+    }
+    $nama = [];
+    foreach (eguru_all('PRAGMA table_info(sekolah)') as $k) {
+        $nama[] = strtolower((string) ($k['name'] ?? ''));
+    }
+    $ada = in_array('aktivasi', $nama, true) && in_array('aktif_sampai', $nama, true);
+    return $ada;
+}
+
+/**
+ * Apakah sebuah lembaga e-GURU berstatus AKTIF — yaitu **sudah melakukan aktivasi** (bukan
+ * pendaftar yang masih memakai masa uji coba)?
+ *
+ * Permintaan pemilik (v1.26.0, kotak merah pada daftar Tarik Data): *"Lembaga yang masuk di daftar
+ * tarik data hanya sekolah yang statusnya aktif (sudah aktifasi) di e-Guru"*.
+ *
+ * Aturannya SENGAJA disamakan dengan e-GURU sendiri (`grup_eguru_boleh()` /
+ * `daftar_apps_aktivasi_boleh()`), sehingga "sudah aktivasi" di sini berarti hal yang sama:
+ *   • `aktivasi` = **permanen** (diberikan Super Admin) atau **aktif** (kode aktivasi sudah
+ *     dimasukkan) → aktif, dengan catatan masa aktifnya BELUM berakhir;
+ *   • `aktivasi` = **uji_coba** (belum pernah memasukkan kode) → belum aktif;
+ *   • lembaga yang dinonaktifkan atau belum disetujui di e-GURU → belum aktif.
+ *
+ * ⚠️ JANGAN memakai patokan lain (mis. hanya `aktivasi = 'aktif'`) — lembaga permanen akan ikut
+ * terbuang. Nilai `aktivasi` yang rusak/tidak dikenal ditafsirkan seperti `aktivasi_status()` di
+ * e-GURU: ada `aktif_sampai` = berjangka, selain itu = permanen.
+ */
+function eguru_sekolah_sudah_aktivasi(array $s): bool
+{
+    if (!$s) {
+        return false;
+    }
+    if (!eguru_kolom_aktivasi()) {
+        return true;   // e-GURU versi lama: kolom aktivasi belum ada -> tidak ada yang disaring
+    }
+    if ((int) ($s['aktif'] ?? 1) !== 1) {
+        return false;
+    }
+    if (strtolower(trim((string) ($s['verifikasi'] ?? 'disetujui'))) !== 'disetujui') {
+        return false;
+    }
+    $sampai = trim((string) ($s['aktif_sampai'] ?? ''));
+    $mode = strtolower(trim((string) ($s['aktivasi'] ?? '')));
+    if (!in_array($mode, ['permanen', 'aktif', 'uji_coba'], true)) {
+        $mode = $sampai !== '' ? 'aktif' : 'permanen';
+    }
+    if ($mode === 'uji_coba') {
+        return false;      // masih masa uji coba: belum melakukan aktivasi
+    }
+    if ($mode === 'aktif' && $sampai !== '') {
+        $ts = strtotime($sampai);
+        if ($ts !== false && $ts < strtotime(date('Y-m-d'))) {
+            return false;  // masa aktif sudah berakhir (lembaga terkunci di e-GURU)
+        }
+    }
+    return true;
+}
+
+/**
  * SELURUH lembaga yang ada di aplikasi e-GURU (realtime — dibaca langsung dari basis data
  * e-GURU setiap halaman dibuka, termasuk sekolah yang baru mendaftar), lengkap dengan
  * jumlah isi, pasangannya di CBT, dan keadaan penarikan datanya.
  *
- * @return array<int,array> tiap baris: id, nama, jenis, aktif, verifikasi, ringkas, cbt, status
+ * Tiap baris juga memuat **`aktivasi_ok`** (sudah melakukan aktivasi di e-GURU atau belum). Halaman
+ * yang hanya ingin menampilkan lembaga aktif memakai `eguru_sekolah_aktif_saja()` di bawah —
+ * jangan menyaring sendiri di halaman supaya aturannya tetap satu.
+ *
+ * @return array<int,array> tiap baris: id, nama, jenis, aktif, verifikasi, aktivasi_ok, ringkas,
+ *                          cbt, status
  */
 function eguru_sekolah_lengkap(): array
 {
+    $kolom = eguru_kolom_aktivasi() ? ', aktivasi, aktif_sampai' : '';
     $hasil = [];
-    foreach (eguru_all('SELECT id, nama, jenis, aktif, verifikasi FROM sekolah ORDER BY nama') as $r) {
+    foreach (eguru_all('SELECT id, nama, jenis, aktif, verifikasi' . $kolom . ' FROM sekolah ORDER BY nama') as $r) {
+        $r['aktivasi_ok'] = eguru_sekolah_sudah_aktivasi($r);
         $r['ringkas'] = eguru_ringkas((int) $r['id']);
         $r['cbt'] = eguru_cbt_pasangan($r);
         $r['status'] = eguru_status_pasangan($r['cbt']);
         $hasil[] = $r;
     }
     return $hasil;
+}
+
+/**
+ * Hanya lembaga yang SUDAH melakukan aktivasi di e-GURU (keputusan pemilik v1.26.0: daftar Tarik
+ * Data hanya memuat lembaga yang statusnya aktif di e-GURU).
+ *
+ * @param array<int,array> $daftar hasil `eguru_sekolah_lengkap()`
+ * @return array<int,array> baris yang aktif (urutan tetap)
+ */
+function eguru_sekolah_aktif_saja(array $daftar): array
+{
+    return array_values(array_filter($daftar, static fn(array $r): bool => !empty($r['aktivasi_ok'])));
 }
 
 /**
@@ -470,6 +571,47 @@ function eguru_ringkas_status(?array $daftar = null): array
         }
     }
     return $h;
+}
+
+/**
+ * Menyaring daftar lembaga e-GURU (hasil `eguru_sekolah_lengkap()`) menurut kata kunci pencarian.
+ *
+ * Permintaan pemilik: *"tambahkan fitur cari untuk mempercepat pencarian nama lembaga yang ingin
+ * di tarik datanya"*. Satu sumber aturan pencarian — halaman `tarik_eguru.php` TIDAK menyaring
+ * sendiri. Setiap kata harus cocok (AND), sehingga "tholibiin mootilango" menemukan
+ * "MA. Sirojuth Tholibiin Mootilango". Yang dicocokkan HANYA nama: nama lembaga di e-GURU, nama
+ * pasangannya di CBT, dan jenis lembaganya (madrasah/sekolah umum).
+ *
+ * ⚠️ Jangan memasukkan teks keadaan (`status.label`/`status.ket`) ke dalam bahan pencarian: kata
+ * "CBT" muncul pada hampir semua keterangan ("Belum ada di CBT"), sehingga pencarian "uji cbt"
+ * ikut menemukan lembaga yang tidak ada hubungannya. Sudah pernah terjadi saat uji.
+ *
+ * @param array<int,array> $daftar baris eguru_sekolah_lengkap()
+ * @return array<int,array> baris yang cocok (urutan tetap sama, penomoran halaman dirapikan sendiri)
+ */
+function eguru_lembaga_saring(array $daftar, string $cari): array
+{
+    $cari = trim($cari);
+    if ($cari === '') {
+        return $daftar;
+    }
+    $kata = preg_split('/\s+/u', strtolower($cari), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+    if (!$kata) {
+        return $daftar;
+    }
+    return array_values(array_filter($daftar, static function (array $eg) use ($kata): bool {
+        $teks = strtolower(implode(' | ', [
+            (string) ($eg['nama'] ?? ''),
+            (string) ($eg['cbt']['nama'] ?? ''),
+            eguru_jenis_label($eg['jenis'] ?? ''),
+        ]));
+        foreach ($kata as $k) {
+            if (strpos($teks, $k) === false) {
+                return false;
+            }
+        }
+        return true;
+    }));
 }
 
 /**
@@ -774,6 +916,12 @@ function eguru_tarik(): array
     }
 
     // ---- 5. Siswa + akunnya --------------------------------------------------------------
+    // ⚠️ KINERJA: `password_hash()` bcrypt memakan ±60 ms per akun. Untuk sandi awal yang SAMA
+    // (`siswa123`, bukan sandi pilihan siswa), hash-nya dibuat SEKALI lalu dipakai ulang.
+    // Ini tidak melemahkan apa pun: seluruh siswa memang memakai kata sandi awal yang sama dan
+    // terbuka (lihat `sandi_info = 'siswa123'`), hanya jumlah perhitungan bcrypt yang turun dari
+    // ±934 menjadi 1 — penarikan lembaga besar tidak lagi menembus batas waktu PHP.
+    $hashSiswa123 = password_hash('siswa123', PASSWORD_DEFAULT);
     foreach (eguru_all('SELECT * FROM siswa WHERE sekolah_id = ? ORDER BY nama', [$esid]) as $s) {
         $nama = teks((string) $s['nama'], 120);
         if ($nama === '') {
@@ -854,9 +1002,9 @@ function eguru_tarik(): array
         if (!one('SELECT id FROM users WHERE siswa_id = ?', [$swId])) {
             $dasar = $nis !== '' ? $nis : ($nisn !== '' ? $nisn : username_dari_nama($nama));
             $uname = username_unik($dasar);
-            q('INSERT INTO users (sekolah_id, nama, username, password, role, siswa_id, aktif, dibuat)
-               VALUES (?,?,?,?,?,?,?,?)',
-                [$sid, $nama, $uname, password_hash('siswa123', PASSWORD_DEFAULT), 'siswa', $swId,
+            q('INSERT INTO users (sekolah_id, nama, username, password, sandi_info, role, siswa_id, aktif, dibuat)
+               VALUES (?,?,?,?,?,?,?,?,?)',
+                [$sid, $nama, $uname, $hashSiswa123, 'siswa123', 'siswa', $swId,
                     $status === 'aktif' ? 1 : 0, $now]);
             $hasil['akun_siswa']++;
         }
@@ -877,6 +1025,12 @@ function eguru_tarik(): array
  */
 function eguru_tarik_aman(): array
 {
+    // LEMBAGA BESAR (permintaan pemilik: menarik 54 guru & 934 siswa sekaligus): penarikan
+    // menulis ribuan baris + membuat ratusan akun, sehingga TIDAK boleh dipotong batas waktu
+    // bawaan PHP (30 detik). Tanpa ini permintaan berakhir 500 di tengah jalan dan datanya
+    // di-rollback — gejalanya "ditekan Tarik Data tetapi tidak ada yang masuk".
+    @set_time_limit(0);
+    @ignore_user_abort(true);
     try {
         db()->exec('BEGIN IMMEDIATE');
     } catch (Throwable $ex) {

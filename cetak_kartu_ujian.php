@@ -4,10 +4,14 @@
  *
  * Isi kartu (permintaan pemilik): **Nama, Jenis Kelamin, Kelas, Akun, Password**.
  *
- * Kata sandi tidak dapat dibaca dari basis data (hash bcrypt), sehingga kartu ini memakai
- * daftar sandi yang DITETAPKAN operator pada menu Data Siswa → kartu "Sandi Akun untuk
- * Dibagikan" (`$_SESSION['sandi_siswa']`). Bila belum ada, halaman mengarahkan kembali
- * dengan pesan yang jelas (tidak pernah mencetak kartu dengan sandi kosong tanpa penjelasan).
+ * Kata sandi TIDAK dibaca dari hash (bcrypt satu arah). Yang dicetak adalah sandi yang MASIH
+ * BERLAKU menurut `sandi_siswa_terbaca()`: sandi yang baru disiapkan operator pada sesi ini, atau
+ * sandi baku yang jenisnya tercatat pada `users.sandi_info` (sandi awal `siswa123` / sandi = NIS).
+ *
+ * v1.21.0 (permintaan pemilik): kredensial siswa bersifat PERMANEN untuk semua mata ujian, jadi
+ * kartu ini dapat dicetak ulang kapan saja TANPA menetapkan sandi baru — cukup sandi baku yang
+ * dipakai. Hanya siswa yang sandinya sudah diganti sendiri (tidak diketahui lagi) yang diberi
+ * tanda "-" beserta penjelasan.
  */
 declare(strict_types=1);
 require_once __DIR__ . '/inc/init.php';
@@ -22,7 +26,7 @@ $auto = ($_GET['auto'] ?? '') === '1';
 $sandiSiap = $_SESSION['sandi_siswa']['data'] ?? [];
 $waktuSiap = $_SESSION['sandi_siswa']['dibuat'] ?? '';
 
-$sql = 'SELECT sw.*, k.nama AS kelas, u.username
+$sql = 'SELECT sw.*, k.nama AS kelas, u.username, u.sandi_info
     FROM siswa sw LEFT JOIN kelas k ON k.id = sw.kelas_id
     LEFT JOIN users u ON u.siswa_id = sw.id AND u.sekolah_id = sw.sekolah_id
     WHERE sw.sekolah_id = ? AND sw.aktif = 1 AND sw.status = ?';
@@ -35,9 +39,19 @@ if ($cari !== '') {
 $sql .= ' ORDER BY k.urutan, k.nama, sw.nama';
 $daftar = all($sql, $p);
 
-$adaSandi = 0;
+// Sandi yang dapat dicetak: dari sesi (baru disiapkan) ATAU sandi baku menurut `sandi_info`.
+$sandiCetak = [];
 foreach ($daftar as $r) {
-    if (isset($sandiSiap[(int) $r['id']])) { $adaSandi++; }
+    $s = sandi_siswa_terbaca($r, $r['sandi_info'] ?? null);
+    if ($s !== null && $s !== '') {
+        $sandiCetak[(int) $r['id']] = $s;
+    }
+}
+$adaSandi = count($sandiCetak);
+$pakaiBaku = 0;
+foreach ($daftar as $r) {
+    $sid = (int) $r['id'];
+    if (isset($sandiCetak[$sid]) && !isset($sandiSiap[$sid])) { $pakaiBaku++; }
 }
 
 if (!$daftar) {
@@ -46,7 +60,8 @@ if (!$daftar) {
 }
 if ($adaSandi === 0) {
     flash('Kartu ujian memuat kolom Password. Tetapkan dahulu sandi siswa pada bagian '
-        . '"Sandi Akun untuk Dibagikan" di halaman Data Siswa, lalu cetak kartunya.', 'warn');
+        . '"Akun &amp; Sandi Siswa" di halaman Data Siswa — pilih bentuk "Memakai NIS siswa" '
+        . 'supaya sandi bersifat permanen dan dapat dicetak ulang kapan saja.', 'warn');
     redirect('siswa.php#cardSandiSiswa');
 }
 
@@ -108,16 +123,20 @@ table.ku-tbl td.tebal{font-weight:800}
   <b><?= count($daftar) ?> kartu ujian</b> dari <?= count($daftar) ?> siswa aktif
   <?= $fKelas > 0 ? 'kelas ' . e(kelas_nama($fKelas)) : '(semua kelas)' ?>.
   Sandi tercetak untuk <b><?= $adaSandi ?></b> siswa
+  <?php if ($pakaiBaku > 0): ?>
+    (<?= $pakaiBaku ?> di antaranya memakai <b>sandi permanen</b> — dapat dicetak ulang kapan saja)
+  <?php endif; ?>
   <?php if ($adaSandi < count($daftar)): ?>
-    — <?= count($daftar) - $adaSandi ?> siswa belum disiapkan sandinya (ditandai "-"). Tetapkan sandi
-    pada halaman Data Siswa bagian "Sandi Akun untuk Dibagikan" bila ingin ikut tercetak.
+    — <?= count($daftar) - $adaSandi ?> siswa sandinya sudah diganti sendiri sehingga tidak diketahui
+    lagi (ditandai "-"). Atur ulang pada halaman Data Siswa bagian "Akun &amp; Sandi Siswa" bila
+    sandinya perlu dibagikan kembali.
   <?php endif; ?>.
-  <?= $waktuSiap !== '' ? 'Sandi ditetapkan ' . e(waktu_id($waktuSiap)) . '.' : '' ?>
-  <b>Simpan/cetak berkas ini sebelum menutup sesi</b> — sandi tidak dapat ditampilkan lagi setelah itu.
+  <?= $waktuSiap !== '' ? 'Sandi disiapkan ' . e(waktu_id($waktuSiap)) . '.' : '' ?>
+  Kredensial ini berlaku untuk <b>semua mata ujian</b>; yang berbeda tiap ujian hanya tokennya.
 </div>
 
 <div class="ku-sheet">
-  <?php foreach ($daftar as $r): $sid = (int) $r['id']; $sandi = $sandiSiap[$sid] ?? ''; ?>
+  <?php foreach ($daftar as $r): $sid = (int) $r['id']; $sandi = $sandiCetak[$sid] ?? ''; ?>
     <div class="ku-kartu">
       <div class="ku-kepala">
         <?php if (trim((string) setting('logo')) !== ''): ?>
@@ -140,7 +159,7 @@ table.ku-tbl td.tebal{font-weight:800}
             <?php if ($sandi !== ''): ?>
               <span class="ku-sandi"><?= e($sandi) ?></span>
             <?php else: ?>
-              <span style="color:#b3261e">belum disiapkan</span>
+              <span style="color:#b3261e">belum diketahui</span>
             <?php endif; ?>
           </td></tr>
         </table>

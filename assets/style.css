@@ -170,14 +170,22 @@ small{font-size:.8rem}
 .btn-sm{padding:6px 10px;font-size:.79rem}
 .btn-blok{width:100%;justify-content:center}
 .row-actions{display:flex;gap:6px;flex-wrap:wrap}
+/* Lembar cetak administrasi ujian pada halaman "Jadwal Asesmen & Token" (v1.22.0):
+   dua tautan cetak (Daftar Hadir & Berita Acara) dirapatkan ke kanan di atas tombol "Atur". */
+.aksi-cetak{justify-content:flex-end;margin-bottom:6px}
+.aksi-cetak .btn{white-space:nowrap}
+@media (max-width:760px){.aksi-cetak{justify-content:flex-start}}
 
 /* ------------------------------------------------------------------ formulir */
 label{display:block;font-size:.79rem;color:var(--mut);margin-bottom:5px;font-weight:600}
 input[type=text],input[type=email],input[type=password],input[type=number],input[type=date],
-input[type=time],input[type=url],input[type=tel],select,textarea{
+input[type=time],input[type=url],input[type=tel],input[type=search],select,textarea{
   width:100%;padding:9px 11px;border:1px solid var(--line);border-radius:10px;background:#fff;
   font-family:inherit;font-size:.89rem;color:var(--ink);transition:border-color .15s ease,box-shadow .15s ease
 }
+/* Isian pencarian bawaan peramban diberi tanda silang sendiri (mis. Safari) — disamakan
+   dengan isian lain supaya tinggi & sudutnya tidak berbeda (v1.23.0). */
+input[type=search]{-webkit-appearance:none;appearance:none}
 input:focus,select:focus,textarea:focus{outline:none;border-color:var(--utama-terang);box-shadow:0 0 0 3px rgba(33,150,243,.18)}
 textarea{min-height:88px;resize:vertical}
 .field{margin-bottom:14px}
@@ -212,6 +220,48 @@ table.tbl td.center,table.tbl th.center{text-align:center}
 .chip-list{display:flex;gap:6px;flex-wrap:wrap}
 .chip{background:var(--utama-muda);color:var(--utama-tua);border:1px solid #cfe3fa;border-radius:999px;padding:2px 10px;font-size:.75rem}
 .field-chip{display:inline-block;background:#eef4fd;border:1px solid var(--line);border-radius:8px;padding:3px 9px;font-size:.75rem;margin:0 6px 6px 0}
+
+/* ===== PENCARIAN NAMA LEMBAGA pada halaman "Tarik Data dari e-GURU" (v1.23.0) =====
+   Permintaan pemilik: *"tambahkan fitur cari untuk mempercepat pencarian nama lembaga yang ingin
+   di tarik datanya"* — kotak merah pada tangkapan layar berada di baris pil ringkasan (kanan),
+   sehingga kotak cari diletakkan pada BARIS yang sama (`.tarik-alat`). Formulir GET biasa →
+   tetap bekerja tanpa JavaScript. Di layar sempit isian turun ke bawah pil dengan lebar penuh
+   supaya tidak ada luapan mendatar. */
+.tarik-alat{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.tarik-alat .chip-list{flex:1 1 260px;min-width:0}
+.tarik-alat .tarik-cari{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;margin:0}
+.tarik-alat .tarik-cari input[type=search]{width:240px;min-width:0;padding:7px 11px;font-size:.83rem;border-radius:10px}
+.tarik-alat .tarik-cari .btn{width:auto;flex:0 0 auto;white-space:nowrap}
+@media (max-width:760px){
+  .tarik-alat{justify-content:flex-start}
+  .tarik-alat .tarik-cari{width:100%;flex-wrap:wrap}
+  .tarik-alat .tarik-cari input[type=search]{width:100%;flex:1 1 150px}
+}
+/* Keadaan kosong saat kata kunci tidak menemukan lembaga (bukan tabel kosong). */
+.tarik-kosong{
+  text-align:center;padding:26px 18px;border:1px dashed #cfe3fa;border-radius:12px;
+  background:linear-gradient(180deg,#f8fbff,#ffffff);color:var(--mut)
+}
+.tarik-kosong .ico{color:var(--utama-terang);opacity:.75}
+.tarik-kosong h3{margin:8px 0 6px;font-size:.98rem;color:var(--utama-tua)}
+.tarik-kosong p{margin:0 auto 14px;max-width:520px;font-size:.84rem;line-height:1.55}
+.tarik-kosong .btn{display:inline-flex}
+
+/* --- Keterangan penyaringan AKTIVASI pada daftar Tarik Data (v1.26.0) -------------------------
+   Permintaan pemilik: daftar hanya memuat lembaga yang sudah aktivasi di e-GURU, dan JUMLAH
+   lembaga yang disembunyikan ditampilkan beserta penjelasan singkat. Dibuat sebagai kotak tipis
+   (bukan alert) supaya tidak terlihat seperti galat, sejajar dengan pil ringkasan di atasnya. */
+.tarik-aktivasi{
+  display:flex;align-items:flex-start;gap:9px;margin-top:10px;padding:9px 12px;
+  border:1px solid #cfe3fa;border-left:3px solid var(--utama-terang);border-radius:10px;
+  background:var(--utama-muda);color:var(--utama-tua)
+}
+.tarik-aktivasi .ico{flex:0 0 auto;margin-top:1px;opacity:.85}
+.tarik-aktivasi-teks{min-width:0;font-size:.82rem;line-height:1.55}
+@media (max-width:760px){
+  .tarik-aktivasi{padding:8px 10px}
+  .tarik-aktivasi-teks{font-size:.79rem}
+}
 
 /* ------------------------------------------------------------------ alert */
 .alert{padding:11px 14px;border-radius:11px;margin-bottom:14px;font-size:.86rem;border:1px solid transparent}
@@ -619,3 +669,31 @@ body.masuk{
   .grid > .card:hover,.card.stat:hover,.card-hapus:hover{transform:none !important}
   .btn:hover,.nav-item:hover{transform:none !important}
 }
+
+/* =====================================================================================
+   LOG AKTIVITAS (v1.25.0, permintaan pemilik) — halaman `log.php` pada akun Super Admin.
+   Isi & perilakunya sama dengan aplikasi e-PKKM; gayanya memakai palet CBT (biru–putih).
+   ===================================================================================== */
+/* Teks kecil pendamping (nama pengguna di bawah nama, keterangan pada sel tabel). */
+.kecil{font-size:.76rem}
+.mb0{margin-bottom:0}
+.inline{display:inline}
+/* Bilah saringan riwayat: 1 kolom cari + 3 kolom + tombol, turun menjadi satu kolom di HP. */
+.saring{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1fr) auto;
+  gap:12px;align-items:end;margin:4px 0 16px}
+.saring-item{min-width:0}
+.saring-aksi{display:flex;gap:8px;flex-wrap:wrap;align-items:end}
+@media (max-width:1000px){.saring{grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1fr)}
+  .saring-item:first-child{grid-column:1 / -1}}
+@media (max-width:760px){.saring{grid-template-columns:minmax(0,1fr)}
+  .saring-item:first-child{grid-column:auto}}
+/* Baris paginasi (10 baris per halaman) di bawah tabel riwayat. */
+.baris-paginasi{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;
+  padding-top:12px;margin-top:12px;border-top:1px solid var(--line)}
+.baris-paginasi .aksi{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+/* Ringkasan angka pada kartu "Bersihkan Riwayat Lama". */
+.baris-info{display:flex;gap:8px 20px;flex-wrap:wrap;font-size:.82rem;background:var(--utama-muda);
+  border:1px solid #cfe3fa;border-radius:10px;padding:9px 12px}
+.baris-info span{color:var(--mut)}
+/* Tombol cepat pilihan batas hari pada formulir pembersihan riwayat. */
+.aksi-cepat{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}

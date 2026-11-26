@@ -58,11 +58,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 
+    // v1.25.0: percobaan masuk yang GAGAL ikut tercatat pada Log Aktivitas Super Admin
+    // (alasan singkat + nama pengguna yang diketik). Kata sandi TIDAK pernah disimpan.
+    if ($galat !== '') {
+        log_gagal(null, $username, rtrim($galat, '.'));
+    }
+
     if ($galat === '') {
         $_SESSION['user_id'] = (int) $u['id'];
         session_regenerate_id(true);
         q('UPDATE users SET masuk_terakhir = ? WHERE id = ?', [date('Y-m-d H:i:s'), (int) $u['id']]);
         unset($_SESSION['ctx_sekolah_id']);
+        // v1.25.0: catat aktivitas "masuk" + daftarkan sesi sebagai pengguna ONLINE pada Log
+        // Aktivitas. Dipanggil SETELAH session_regenerate_id() supaya penanda sesi (hash)
+        // mengikuti id sesi yang baru.
+        log_sesi_mulai($u);
         redirect('index.php');
     }
 }

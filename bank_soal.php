@@ -11,41 +11,29 @@
  */
 declare(strict_types=1);
 require_once __DIR__ . '/inc/init.php';
+require_once __DIR__ . '/inc/bank_soal.php';
 
 $u = require_sekolah();
 if (!is_guru() && !is_operator() && !is_super()) {
     tolak403('Halaman ini untuk akun Guru atau pengelola sekolah.');
 }
 
-$guruSaya = (int) (guru_saya()['id'] ?? 0);
-$fMapel = (int) ($_GET['mapel'] ?? 0);
-$fUjian = (int) ($_GET['ujian'] ?? 0);
-$fJenis = teks($_GET['jenis'] ?? '', 12);
-$fGuru = (int) ($_GET['guru'] ?? 0);
-$fGambar = teks($_GET['gambar'] ?? '', 6);
-$cari = teks($_GET['cari'] ?? '', 80);
+// Saringan & daftar soal memakai modul BERSAMA (`inc/bank_soal.php`) supaya yang tampil di layar
+// SELALU sama dengan yang diunduh (Word) dan dicetak — termasuk pembatas "milik guru sendiri".
+$f = bank_saring();
+$fMapel = (int) $f['mapel'];
+$fUjian = (int) $f['ujian'];
+$fJenis = (string) $f['jenis'];
+$fGuru = (int) $f['guru'];
+$fGambar = (string) $f['gambar'];
+$cari = (string) $f['cari'];
+$batasGuru = bank_batas_guru();
+// Penjaga tampilan memakai PERAN (`is_guru()`), bukan `$batasGuru > 0`: akun guru yang belum tertaut
+// ke baris `guru` (guru_id kosong) harus tetap mendapat tampilan terbatas (kosong), bukan tampilan
+// operator yang melihat seluruh sekolah.
+$hanyaMilikGuru = is_guru();
 
-$sql = "SELECT s.*, uj.judul AS ujian, uj.id AS ujian_id, uj.status AS ujian_status,
-        m.nama AS mapel, g.nama AS guru
-    FROM soal s
-    JOIN ujian uj ON uj.id = s.ujian_id
-    LEFT JOIN mapel m ON m.id = uj.mapel_id
-    LEFT JOIN guru g ON g.id = uj.guru_id
-    WHERE s.sekolah_id = ?";
-$p = [sekolah_id()];
-if ($fMapel > 0) { $sql .= ' AND uj.mapel_id = ?'; $p[] = $fMapel; }
-if ($fUjian > 0) { $sql .= ' AND s.ujian_id = ?'; $p[] = $fUjian; }
-if ($fJenis !== '' && array_key_exists($fJenis, JENIS_SOAL)) { $sql .= ' AND s.jenis = ?'; $p[] = $fJenis; }
-if ($fGuru > 0) { $sql .= ' AND uj.guru_id = ?'; $p[] = $fGuru; }
-if ($fGambar === 'ada') { $sql .= ' AND s.gambar IS NOT NULL AND s.gambar <> ""'; }
-if ($fGambar === 'tanpa') { $sql .= ' AND (s.gambar IS NULL OR s.gambar = "")'; }
-if ($cari !== '') {
-    $sql .= ' AND (s.pertanyaan LIKE ? OR s.pembahasan LIKE ?)';
-    $p[] = '%' . $cari . '%';
-    $p[] = '%' . $cari . '%';
-}
-$sql .= ' ORDER BY uj.id DESC, s.urutan, s.id';
-$daftar = array_map('soal_lengkap', all($sql, $p));
+$daftar = bank_soal_list($f);
 
 $jumlahGambar = 0;
 $perJenis = [];
@@ -54,7 +42,9 @@ foreach ($daftar as $s) {
     $perJenis[$s['jenis']] = ($perJenis[$s['jenis']] ?? 0) + 1;
 }
 $ujianList = all('SELECT uj.id, uj.judul, m.nama AS mapel FROM ujian uj
-    LEFT JOIN mapel m ON m.id = uj.mapel_id WHERE uj.sekolah_id = ? ORDER BY uj.id DESC', [sekolah_id()]);
+    LEFT JOIN mapel m ON m.id = uj.mapel_id WHERE uj.sekolah_id = ?'
+    . ($hanyaMilikGuru ? ' AND uj.guru_id = ?' : '')
+    . ' ORDER BY uj.id DESC', $hanyaMilikGuru ? [sekolah_id(), $batasGuru] : [sekolah_id()]);
 
 /** Tautan saringan yang sedang aktif (dipakai tombol unduh & cetak). */
 $qSaring = array_filter([
@@ -80,7 +70,7 @@ page_top('Bank Soal');
 <div class="card">
   <div class="card-head">
     <h3>Kumpulan Soal</h3>
-    <div class="sub"><?= count($daftar) ?> soal ditampilkan</div>
+    <div class="sub"><?= count($daftar) ?> soal ditampilkan<?= $hanyaMilikGuru ? ' (milik Anda)' : '' ?></div>
     <div class="kanan">
       <a class="btn btn-sm btn-utama" href="bank_soal_word.php?<?= e(http_build_query($qSaring)) ?>">Unduh Word (.docx)</a>
       <a class="btn btn-sm" href="cetak_bank_soal.php?<?= e(http_build_query($qSaring)) ?>" target="_blank">Cetak Rapi</a>
@@ -106,11 +96,13 @@ page_top('Bank Soal');
           <?php foreach (JENIS_SOAL as $k => $v): ?>
             <option value="<?= e($k) ?>"<?= $fJenis === $k ? ' selected' : '' ?>><?= e($v) ?></option>
           <?php endforeach; ?></select></div>
-      <div class="field"><label>Guru Penyusun</label>
-        <select name="guru"><option value="0">- semua -</option>
-          <?php foreach (guru_list() as $g): ?>
-            <option value="<?= (int) $g['id'] ?>"<?= $fGuru === (int) $g['id'] ? ' selected' : '' ?>><?= e($g['nama']) ?></option>
-          <?php endforeach; ?></select></div>
+      <?php if (!$hanyaMilikGuru): ?>
+        <div class="field"><label>Guru Penyusun</label>
+          <select name="guru"><option value="0">- semua -</option>
+            <?php foreach (guru_list() as $g): ?>
+              <option value="<?= (int) $g['id'] ?>"<?= $fGuru === (int) $g['id'] ? ' selected' : '' ?>><?= e($g['nama']) ?></option>
+            <?php endforeach; ?></select></div>
+      <?php endif; ?>
       <div class="field"><label>Gambar</label>
         <select name="gambar"><option value="">- semua -</option>
           <option value="ada"<?= $fGambar === 'ada' ? ' selected' : '' ?>>Hanya bergambar</option>
@@ -119,11 +111,11 @@ page_top('Bank Soal');
         <button class="btn btn-sm btn-utama" type="submit">Terapkan</button>
         <a class="btn btn-sm" href="bank_soal.php">Reset</a></div>
     </form>
-    <?php if (is_guru()): ?>
-      <p class="mut" style="font-size:.8rem">Bank soal memuat seluruh soal sekolah ini
-        (<?= (int) val('SELECT COUNT(*) FROM soal WHERE sekolah_id = ?', [sekolah_id()], 0) ?> soal),
-        termasuk soal guru lain — supaya bisa dipakai bersama. Gunakan saringan
-        <b>Guru Penyusun</b> untuk menampilkan soal Anda sendiri.</p>
+    <?php if ($hanyaMilikGuru): ?>
+      <p class="mut" id="ketBankGuru" style="font-size:.8rem">Bank soal ini memuat seluruh soal dari
+        <b>ujian yang Anda buat sendiri</b> (<?= count($daftar) ?> soal sesuai saringan).
+        Soal guru lain tidak ditampilkan; yang dapat melihat seluruh bank soal sekolah adalah akun
+        <b>operator</b>.</p>
     <?php endif; ?>
   </div>
 

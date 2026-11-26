@@ -119,7 +119,7 @@ cari "$PILIH" 'tarik_eguru.php?sekolah=' "tombol Buka memuat tautan konteks seko
 cari "$PILIH" 'sekolah.php?eguru_pilih=' "lembaga yang belum ada di CBT diberi jalan membuat sekolahnya"
 # Seluruh lembaga e-GURU (termasuk yang baru mendaftar) harus muncul pada daftar.
 EG_JUMLAH=$(sqlE "SELECT COUNT(*) FROM sekolah")
-cari "$PILIH" "$EG_JUMLAH lembaga di e-GURU" "jumlah lembaga e-GURU disebut pada ringkasan ($EG_JUMLAH)"
+cari "$PILIH" "$EG_JUMLAH lembaga aktif di e-GURU" "jumlah lembaga e-GURU disebut pada ringkasan ($EG_JUMLAH)"
 while IFS= read -r _nm; do
   [ -n "$_nm" ] || continue
   cari "$PILIH" "$(printf '%s' "$_nm" | sed 's/[.[\*^$]/\\&/g')" "lembaga e-GURU tampil: $_nm"
@@ -132,7 +132,7 @@ PILIH2=$(curl -s -b "$SP" -c "$SP" "$BASE/tarik_eguru.php")
 cari "$PILIH2" 'MA Baru Daftar e-GURU' "lembaga yang baru mendaftar di e-GURU langsung tampil (tanpa menunggu)"
 cari "$PILIH2" 'Belum disetujui di e-GURU' "keadaan verifikasi lembaga e-GURU ikut diterangkan"
 EG_J2=$(sqlE "SELECT COUNT(*) FROM sekolah")
-cari "$PILIH2" "$EG_J2 lembaga di e-GURU" "jumlah lembaga ikut bertambah ($EG_J2)"
+cari "$PILIH2" "$EG_J2 lembaga aktif di e-GURU" "jumlah lembaga ikut bertambah ($EG_J2)"
 
 echo "== 3. Pindah konteks sekolah =="
 cek "sekolah kedua dibuat" "$([ "$SID2" -gt 0 ] && echo ada)" "ada"

@@ -46,7 +46,8 @@ async function masuk(page, user, sandi) {
     page.click('#cardSandiSiswa form[method=post] button[type=submit]'),
   ]);
   const setelah = await page.content();
-  benar('sandi berhasil ditetapkan lewat antarmuka', setelah.includes('Sandi siap dibagikan'));
+  benar('sandi berhasil ditetapkan lewat antarmuka',
+    setelah.includes('Sandi yang dapat dibagikan') || setelah.includes('sandi siswa ditetapkan'));
 
   console.log('== 2. Kartu ujian ==');
   await page.goto(BASE + '/cetak_kartu_ujian.php');

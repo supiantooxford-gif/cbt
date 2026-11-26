@@ -66,7 +66,7 @@ async function masuk(page, user, sandi) {
     isiDaftar.includes('MA. Uji CBT') && isiDaftar.includes('MTsS Lain Yang Tak Terpakai'));
   benar('lembaga yang belum ada di CBT diberi tombol "Buat di CBT"',
     (await page.textContent('#tblEguru')).includes('Buat di CBT'));
-  benar('ringkasan jumlah lembaga e-GURU tampil', /lembaga di e-GURU/.test(await page.textContent('body')));
+  benar('ringkasan jumlah lembaga e-GURU tampil', /lembaga aktif di e-GURU/.test(await page.textContent('body')));
   let luapan = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   benar('daftar pemilih tanpa luapan mendatar (desktop)', luapan <= 1);
 

@@ -38,6 +38,10 @@ page_top('Ujian Saya');
   </div>
   <div class="card-body">
     <div class="alert alert-info">
+      <b>Satu akun untuk semua mata ujian.</b> Nama pengguna dan kata sandi Anda sama untuk
+      <b>semua ujian</b> — tidak perlu akun/kata sandi baru tiap kali akan ujian. Yang berbeda pada
+      tiap mata pelajaran hanyalah <b>token</b> yang diberikan pengawas/operator.
+      <br>
       Sebelum menekan <b>Kerjakan</b>, pastikan koneksi internet stabil. Selama ujian berlangsung:
       layar masuk ke <b>mode layar penuh</b>, akun Anda <b>terkunci pada halaman ujian</b>, dan
       berpindah tab atau keluar dari layar penuh akan dicatat sebagai pelanggaran.

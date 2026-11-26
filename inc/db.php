@@ -19,7 +19,7 @@ require_once __DIR__ . '/helpers.php';
 // sekolah (permintaan pemilik), jadi tidak ada lagi yang dimuat di sini.
 
 /** Naikkan angka ini setiap kali skema berubah agar migrasi ikut dijalankan. */
-const SCHEMA_VERSION = '8';
+const SCHEMA_VERSION = '10';
 
 /**
  * Penjaga "penanda skema bisa lebih baru daripada isi basis data".
@@ -30,12 +30,14 @@ const SCHEMA_VERSION = '8';
 const SCHEMA_TABEL_WAJIB = [
     'sekolah', 'users', 'app_pengaturan', 'kelas', 'mapel', 'guru', 'guru_mapel', 'guru_kelas',
     'siswa', 'ujian', 'ujian_kelas', 'soal', 'sesi_ujian', 'jawaban',
+    // v10 - Log Aktivitas (Super Admin): riwayat masuk/keluar/gagal + daftar sesi online
+    'log_aktivitas', 'sesi_aktif',
 ];
 
 const SCHEMA_KOLOM_WAJIB = [
     'sekolah' => ['jenjang', 'aktivasi', 'aktif_sampai', 'aktivasi_ke', 'logo', 'tahun_ajaran', 'semester', 'kkm',
         'eguru_id', 'eguru_tarik'],
-    'users'   => ['sekolah_id', 'role', 'guru_id', 'siswa_id', 'foto', 'aktif', 'sandi_eguru'],
+    'users'   => ['sekolah_id', 'role', 'guru_id', 'siswa_id', 'foto', 'aktif', 'sandi_eguru', 'sandi_info'],
     'guru'    => ['sekolah_id', 'aktif', 'nuptk', 'jabatan'],
     'siswa'   => ['sekolah_id', 'kelas_id', 'aktif', 'nama_ayah', 'nama_ibu', 'status', 'tanggal_status'],
     'mapel'   => ['kktp'],
@@ -232,7 +234,8 @@ CREATE TABLE IF NOT EXISTS users (
     aktif INTEGER NOT NULL DEFAULT 1,
     dibuat TEXT,
     masuk_terakhir TEXT,
-    sandi_eguru TEXT
+    sandi_eguru TEXT,
+    sandi_info TEXT
 )
 SQL);
 
@@ -408,6 +411,44 @@ SQL);
     // fitur landing page & pendaftaran sekolah dihapus atas permintaan pemilik. Tabel lama
     // yang sudah telanjur ada pada basis data sebelumnya dibiarkan (tidak pernah dibaca).
 
+    // ---------------------------------------------------------------- v10: LOG AKTIVITAS
+    // Permintaan pemilik: *"Pada akun super admin tambahkan menu log aktifitas yang isinya sama
+    // seperti pada log aktivitas di aplikasi e-PKKM."* Dua tabel, sama persis dengan e-PKKM:
+    //
+    // `log_aktivitas` = riwayat masuk / keluar / gagal masuk. Nama akun, peran, dan nama sekolah
+    // disimpan sebagai SNAPSHOT (kolom `nama`, `role`, `sekolah`) sehingga riwayat tetap terbaca
+    // walau akun atau sekolahnya kemudian dihapus — karena itu relasinya ON DELETE SET NULL
+    // (bukan CASCADE, yang akan ikut menghapus riwayat).
+    // `sesi_aktif`     = sesi yang masih berjalan → dasar daftar "sedang online". `id` adalah
+    // HASH id sesi (id sesi yang sebenarnya tidak pernah disimpan).
+    $pdo->exec(<<<SQL
+CREATE TABLE IF NOT EXISTS log_aktivitas (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    nama TEXT,
+    username TEXT,
+    role TEXT,
+    sekolah_id INTEGER REFERENCES sekolah(id) ON DELETE SET NULL,
+    sekolah TEXT,
+    aktivitas TEXT NOT NULL,
+    keterangan TEXT,
+    ip TEXT,
+    peramban TEXT,
+    waktu TEXT NOT NULL
+)
+SQL);
+
+    $pdo->exec(<<<SQL
+CREATE TABLE IF NOT EXISTS sesi_aktif (
+    id TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    ip TEXT,
+    peramban TEXT,
+    mulai TEXT NOT NULL,
+    terakhir TEXT NOT NULL
+)
+SQL);
+
     // Indeks
     foreach ([
         'CREATE INDEX IF NOT EXISTS idx_users_sekolah ON users (sekolah_id, role)',
@@ -419,6 +460,9 @@ SQL);
         'CREATE INDEX IF NOT EXISTS idx_soal_ujian ON soal (ujian_id, urutan)',
         'CREATE INDEX IF NOT EXISTS idx_sesi_ujian ON sesi_ujian (ujian_id, siswa_id, status)',
         'CREATE INDEX IF NOT EXISTS idx_jawaban_sesi ON jawaban (sesi_id)',
+        'CREATE INDEX IF NOT EXISTS idx_log_waktu ON log_aktivitas (waktu)',
+        'CREATE INDEX IF NOT EXISTS idx_log_aktivitas ON log_aktivitas (aktivitas)',
+        'CREATE INDEX IF NOT EXISTS idx_sesi_aktif_terakhir ON sesi_aktif (terakhir)',
     ] as $sql) {
         $pdo->exec($sql);
     }
@@ -494,6 +538,24 @@ function migrasi(PDO $pdo): void
     // hash-nya berbeda → sandi pilihan pengguna TIDAK PERNAH ditimpa. NULL/kosong = akun lama yang
     // belum punya penanda (memakai aturan lama: hanya disamakan bila masih sandi awal guru123).
     db_add_column($pdo, 'users', 'sandi_eguru', 'TEXT');
+
+    // ---------------------------------------------------------------- v9: SANDI SISWA PERMANEN
+    // Permintaan pemilik (v1.21.0): *"Nama pengguna/user dan sandi yang diberikan oleh operator ke
+    // siswa bisa digunakan untuk login aplikasi (semua mata ujian) tanpa perlu generate setiap akan
+    // ujian. Hanya token setiap mapel yang dibuat berbeda setiap ujian."*
+    //
+    // `users.sandi_info` menyimpan JENIS sandi yang berlaku (BUKAN sandinya): 'siswa123' (sandi awal
+    // bawaan) atau 'nis' (sandi = NIS siswa). Karena jenisnya diketahui, kata sandi dapat DICETAK
+    // ULANG kapan saja tanpa menetapkan sandi baru — jadi kredensial siswa tetap sama untuk semua
+    // mata ujian. Kosong/NULL = sandi acak yang hanya diketahui sekali (tidak dapat dicetak ulang).
+    // Kata sandi itu sendiri tetap disimpan sebagai HASH (tidak ada teks biasa di basis data).
+    db_add_column($pdo, 'users', 'sandi_info', 'TEXT');
+
+    // ---------------------------------------------------------------- v10: LOG AKTIVITAS
+    // Permintaan pemilik (v1.25.0): menu "Log Aktivitas" pada akun Super Admin, isinya sama dengan
+    // aplikasi e-PKKM. TIDAK ada kolom baru pada tabel lama — hanya DUA tabel baru
+    // (`log_aktivitas` & `sesi_aktif`) yang sudah dibuat di `buat_tabel()` di atas dan didaftarkan
+    // pada SCHEMA_TABEL_WAJIB, sehingga basis data lama langsung memilikinya saat migrasi ini jalan.
 }
 
 /**

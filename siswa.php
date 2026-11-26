@@ -13,7 +13,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     // ---------------------------------------------------------------- aksi TINGKAT SEKOLAH
     // Aksi berikut tidak memakai satu `id` siswa, jadi WAJIB ditangani SEBELUM penjaga
     // per-siswa di bawah (kalau tidak, selalu dijawab "Data siswa tidak ditemukan").
-    if ($aksi === 'sandi_siap' || $aksi === 'sandi_lupakan') {
+    // ⚠️ `sandi_lupakan` WAJIB ditangani lebih dahulu dan TERPISAH: dulu aksi ini ikut masuk ke
+    // cabang `sandi_siap` (karena digabung pada satu `if`) sehingga tombol "Bersihkan dari Sesi"
+    // justru MENETAPKAN sandi baru secara diam-diam.
+    if ($aksi === 'sandi_lupakan') {
+        unset($_SESSION['sandi_siswa']);
+        flash('Daftar sandi siap-bagi dibersihkan dari sesi (sandi siswa TIDAK diubah).', 'warn');
+        redirect('siswa.php');
+    }
+
+    if ($aksi === 'sandi_siap') {
         // Kata sandi disimpan sebagai HASH (bcrypt) sehingga TIDAK dapat dibaca kembali.
         // Agar operator bisa membagikan akun & sandi kepada siswa (kolom Password pada cetak
         // data siswa dan Kartu Ujian), sandi baru DITETAPKAN untuk lingkup tertentu dan hasilnya
@@ -25,11 +34,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($lingkup === 'semua' && $konfirmasi !== 'SETUJUI') {
             flash('Untuk menetapkan sandi SEMUA siswa, ketik SETUJUI pada kolom konfirmasi.', 'err');
         } else {
+            // Lingkup "belum" = siswa yang sandinya BELUM dapat dibagikan (belum berakun, atau
+            // sandinya sudah diganti sendiri). Dengan bentuk NIS hasilnya idempoten sehingga aman
+            // ditekan berulang kali — sandi yang sudah dibagikan tidak berubah.
+            $semuaAktif = all('SELECT sw.id, sw.nis, sw.nama, u.sandi_info
+                FROM siswa sw LEFT JOIN users u ON u.siswa_id = sw.id AND u.sekolah_id = sw.sekolah_id
+                WHERE sw.sekolah_id = ? AND sw.aktif = 1 ORDER BY sw.nama', [sekolah_id()]);
             $sasaran = ($lingkup === 'semua')
-                ? all('SELECT id, nis, nama FROM siswa WHERE sekolah_id = ? AND aktif = 1 ORDER BY nama', [sekolah_id()])
+                ? $semuaAktif
                 : array_values(array_filter(
-                    all('SELECT id, nis, nama FROM siswa WHERE sekolah_id = ? AND aktif = 1 ORDER BY nama', [sekolah_id()]),
-                    fn($r) => !isset($sebelum[(int) $r['id']])
+                    $semuaAktif,
+                    fn($r) => sandi_siswa_terbaca($r, $r['sandi_info'] ?? null) === null
                 ));
             if (!$sasaran) {
                 flash('Tidak ada siswa yang perlu disiapkan sandinya pada lingkup itu.', 'warn');
@@ -40,16 +55,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 try {
                     foreach ($sasaran as $r) {
                         $sid = (int) $r['id'];
+                        // `sandi_info`: 'nis' = sandi baku dari data (permanen, boleh dicetak ulang
+                        // kapan saja); NULL = sandi acak sekali pakai (hanya diketahui dari sesi ini).
+                        $info = null;
                         if ($mode === 'nis') {
-                            $sandi = trim((string) $r['nis']);
-                            if (strlen($sandi) < 6) {
+                            $sandi = sandi_siswa_baku($r);
+                            if ($sandi === '') {
                                 $sandi = sandi_acak(8);
+                            } else {
+                                $info = 'nis';
                             }
                         } else {
                             $sandi = sandi_acak(8);
                         }
-                        q('UPDATE users SET password = ? WHERE siswa_id = ? AND sekolah_id = ?',
-                            [password_hash($sandi, PASSWORD_DEFAULT), $sid, sekolah_id()]);
+                        q('UPDATE users SET password = ?, sandi_info = ? WHERE siswa_id = ? AND sekolah_id = ?',
+                            [password_hash($sandi, PASSWORD_DEFAULT), $info, $sid, sekolah_id()]);
                         $peta[$sid] = $sandi;
                         $n++;
                     }
@@ -62,22 +82,32 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if ($n > 0) {
                     $_SESSION['sandi_siswa'] = ['dibuat' => date('Y-m-d H:i:s'), 'data' => $peta];
                     flash($n . ' sandi siswa ditetapkan (' . ($mode === 'nis' ? 'memakai NIS' : 'acak 8 karakter')
-                        . '). Sandi hanya tersimpan sementara di sesi ini — segera cetak/bagikan, '
-                        . 'karena sandi lama tidak dapat dibaca kembali.', 'ok');
+                        . '). ' . ($mode === 'nis'
+                            // Sandi baku: permanen, berlaku untuk semua mata ujian, boleh dicetak ulang.
+                            ? 'Sandi ini bersifat PERMANEN dan berlaku untuk semua mata ujian — '
+                              . 'dapat dicetak ulang kapan saja tanpa menetapkan sandi baru.'
+                            // Sandi acak: hanya diketahui dari sesi ini.
+                            : 'Sandi hanya tersimpan sementara di sesi ini — segera cetak/bagikan, '
+                              . 'karena sandi lama tidak dapat dibaca kembali.'),
+                        'ok');
                 }
             }
         }
         redirect('siswa.php');
-    } elseif ($aksi === 'sandi_lupakan') {
-        unset($_SESSION['sandi_siswa']);
-        flash('Daftar sandi siap-bagi dibersihkan dari sesi.', 'warn');
-        redirect('siswa.php');
+    }
+
+    // ---------------------------------------------------------------- aksi PER SISWA (memakai `id`)
+    // Data siswa diambil LEBIH DAHULU (selalu menyertakan sekolah_id — anti-IDOR). Aksi tingkat
+    // sekolah di atas sudah redirect, jadi tidak pernah sampai ke sini.
+    // ⚠️ Penjaga ini dulu tidak pernah berjalan karena tertinggal di dalam cabang `elseif` yang
+    // tidak terjangkau, sehingga aksi hapus/reset/akun memakai $sw yang belum terisi.
     $sw = one('SELECT * FROM siswa WHERE id = ? AND sekolah_id = ?', [$id, sekolah_id()]);
     if (!$sw) {
         flash('Data siswa tidak ditemukan.', 'err');
         redirect('siswa.php');
     }
-    } elseif ($aksi === 'hapus') {
+
+    if ($aksi === 'hapus') {
         q('DELETE FROM siswa WHERE id = ? AND sekolah_id = ?', [$id, sekolah_id()]);
         flash('Data siswa "' . $sw['nama'] . '" dihapus.', 'warn');
     } elseif ($aksi === 'akun') {
@@ -87,9 +117,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } else {
             $dasar = trim((string) $sw['nis']) !== '' ? (string) $sw['nis'] : username_dari_nama((string) $sw['nama']);
             $uname = username_unik($dasar);
-            q('INSERT INTO users (sekolah_id, nama, username, password, role, siswa_id, aktif, dibuat)
-               VALUES (?,?,?,?,?,?,1,?)',
-                [sekolah_id(), $sw['nama'], $uname, password_hash('siswa123', PASSWORD_DEFAULT), 'siswa', $id, date('Y-m-d H:i:s')]);
+            // `sandi_info` menandai bahwa sandinya masih sandi awal bawaan → kredensial ini dapat
+            // dicetak ulang kapan saja (semua mata ujian) tanpa menetapkan sandi baru.
+            q('INSERT INTO users (sekolah_id, nama, username, password, sandi_info, role, siswa_id, aktif, dibuat)
+               VALUES (?,?,?,?,?,?,?,1,?)',
+                [sekolah_id(), $sw['nama'], $uname, password_hash('siswa123', PASSWORD_DEFAULT), 'siswa123',
+                    'siswa', $id, date('Y-m-d H:i:s')]);
             flash('Akun siswa dibuat — nama pengguna: ' . $uname . ', kata sandi awal: siswa123', 'ok');
         }
     } elseif ($aksi === 'akun_massal') {
@@ -99,15 +132,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         foreach ($belum as $b) {
             $dasar = trim((string) $b['nis']) !== '' ? (string) $b['nis'] : username_dari_nama((string) $b['nama']);
             $uname = username_unik($dasar);
-            q('INSERT INTO users (sekolah_id, nama, username, password, role, siswa_id, aktif, dibuat)
-               VALUES (?,?,?,?,?,?,1,?)',
-                [sekolah_id(), $b['nama'], $uname, password_hash('siswa123', PASSWORD_DEFAULT), 'siswa', (int) $b['id'], date('Y-m-d H:i:s')]);
+            q('INSERT INTO users (sekolah_id, nama, username, password, sandi_info, role, siswa_id, aktif, dibuat)
+               VALUES (?,?,?,?,?,?,?,1,?)',
+                [sekolah_id(), $b['nama'], $uname, password_hash('siswa123', PASSWORD_DEFAULT), 'siswa123',
+                    'siswa', (int) $b['id'], date('Y-m-d H:i:s')]);
             $n++;
         }
         flash($n > 0 ? $n . ' akun siswa dibuat (kata sandi awal siswa123).' : 'Semua siswa aktif sudah punya akun.', $n > 0 ? 'ok' : 'warn');
     } elseif ($aksi === 'reset') {
         $baru = sandi_acak(8);
-        q('UPDATE users SET password = ? WHERE siswa_id = ? AND sekolah_id = ?',
+        // Sandi acak hanya ditampilkan SEKALI (sandi_info dikosongkan) — sarankan sandi baku
+        // ("Tetapkan Sandi" dengan bentuk "Memakai NIS") bila kredensial perlu dicetak berulang.
+        q('UPDATE users SET password = ?, sandi_info = NULL WHERE siswa_id = ? AND sekolah_id = ?',
             [password_hash($baru, PASSWORD_DEFAULT), $id, sekolah_id()]);
         $_SESSION['sandi_sekali'] = ['nama' => (string) $sw['nama'], 'sandi' => $baru];
         flash('Kata sandi baru dibuat — catat sekarang, hanya ditampilkan sekali.', 'ok');
@@ -125,7 +161,7 @@ $fKelas = (int) ($_GET['kelas'] ?? 0);
 $fAkun = teks($_GET['akun'] ?? '', 10);
 $fStatus = teks($_GET['status'] ?? '', 10);
 
-$sql = 'SELECT sw.*, k.nama AS kelas, u.username
+$sql = 'SELECT sw.*, k.nama AS kelas, u.username, u.sandi_info
     FROM siswa sw LEFT JOIN kelas k ON k.id = sw.kelas_id
     LEFT JOIN users u ON u.siswa_id = sw.id AND u.sekolah_id = sw.sekolah_id
     WHERE sw.sekolah_id = ?';
@@ -147,7 +183,16 @@ unset($_SESSION['sandi_sekali']);
 $sandiSiap = $_SESSION['sandi_siswa']['data'] ?? [];
 $sandiSiapWaktu = $_SESSION['sandi_siswa']['dibuat'] ?? '';
 $belumAkun = (int) val('SELECT COUNT(*) FROM siswa WHERE sekolah_id = ? AND aktif = 1 AND NOT EXISTS (SELECT 1 FROM users u WHERE u.siswa_id = siswa.id)', [sekolah_id()], 0);
-$belumSandi = (int) val('SELECT COUNT(*) FROM siswa WHERE sekolah_id = ? AND aktif = 1', [sekolah_id()], 0) - count($sandiSiap);
+// Sandi yang MASIH BERLAKU & boleh dibagikan: dari sesi ini atau dari sandi baku menurut
+// `users.sandi_info` (sandi awal siswa123 / sandi = NIS). Lihat sandi_siswa_terbaca().
+$sandiCetak = [];
+foreach ($daftar as $r) {
+    $sd = sandi_siswa_terbaca($r, $r['sandi_info'] ?? null);
+    if ($sd !== null && $sd !== '') {
+        $sandiCetak[(int) $r['id']] = $sd;
+    }
+}
+$belumSandi = (int) val('SELECT COUNT(*) FROM siswa WHERE sekolah_id = ? AND aktif = 1', [sekolah_id()], 0) - count($sandiCetak);
 if ($belumSandi < 0) { $belumSandi = 0; }
 
 page_top('Data Siswa');
@@ -261,15 +306,16 @@ page_top('Data Siswa');
 <div class="card" id="cardSandiSiswa">
   <div class="card-head">
     <h3>Sandi Akun untuk Dibagikan</h3>
-    <div class="sub">Kata sandi tersimpan sebagai hash — sandi hanya dapat ditetapkan ulang, bukan dibaca</div>
+    <div class="sub">Satu akun untuk SEMUA mata ujian — yang berbeda tiap ujian hanya tokennya</div>
   </div>
   <div class="card-body">
     <div class="alert alert-info">
-      <b>Mengapa perlu langkah ini?</b> Kata sandi siswa disimpan dalam bentuk teracak (hash) sehingga
-      <b>tidak dapat ditampilkan kembali</b> dari data. Agar operator bisa membagikan akun dan sandi
-      kepada siswa — termasuk pada <b>Cetak Kartu Ujian</b> dan kolom <b>Password</b> di
-      <b>Cetak Data Siswa</b> — tetapkan sandi baru di bawah ini. Hasilnya hanya tersimpan sementara
-      pada sesi operator ini dan tidak ditulis ke basis data.
+      <b>Satu akun dipakai untuk semua mata ujian.</b> Nama pengguna dan kata sandi siswa berlaku
+      untuk <b>semua ujian</b> — tidak perlu dibuat/di-generate ulang setiap kali akan ujian; yang
+      berbeda pada tiap ujian hanyalah <b>token per mata pelajaran</b>. Agar sandi dapat dicetak
+      ulang kapan saja (Kartu Ujian / kolom <b>Password</b> di Cetak Data Siswa), pakai bentuk
+      <b>Memakai NIS siswa</b>: sandi itu bersifat <b>permanen</b> karena dihitung dari data siswa.
+      Kata sandi tetap disimpan sebagai hash (tidak ada teks biasa di basis data).
     </div>
 
     <form method="post" class="form-grid f3" style="align-items:end">
@@ -277,8 +323,8 @@ page_top('Data Siswa');
       <input type="hidden" name="aksi" value="sandi_siap">
       <div class="field"><label for="mode">Bentuk Sandi</label>
         <select id="mode" name="mode">
-          <option value="acak">Acak 8 karakter (aman)</option>
-          <option value="nis">Memakai NIS siswa</option>
+          <option value="nis">Memakai NIS siswa (permanen — dapat dicetak ulang kapan saja)</option>
+          <option value="acak">Acak 8 karakter (sekali pakai — tidak dapat ditampilkan lagi)</option>
         </select></div>
       <div class="field"><label for="lingkup">Lingkup</label>
         <select id="lingkup" name="lingkup">
@@ -292,14 +338,16 @@ page_top('Data Siswa');
           data-confirm="Tetapkan sandi baru? Sandi siswa sebelumnya tidak dapat dibaca lagi.">Tetapkan Sandi</button></div>
     </form>
     <p class="mut" style="font-size:.8rem;margin:0">
-      ⚠️ Menetapkan sandi <b>mengganti</b> sandi siswa yang bersangkutan. Setelah halaman ini
-      ditutup/dibersihkan, sandi tersebut tidak dapat dilihat lagi.
+      ⚠️ Menetapkan sandi <b>mengganti</b> sandi siswa yang bersangkutan. Dengan bentuk
+      <b>Memakai NIS</b> hasilnya selalu sama, sehingga menekan tombol ini berulang kali tidak
+      membatalkan sandi yang sudah dibagikan — berbeda dengan sandi <b>acak</b> yang hanya
+      ditampilkan sekali (tidak dapat dilihat lagi setelah sesi ini dibersihkan).
     </p>
 
-    <?php if ($sandiSiap): ?>
+    <?php if ($sandiCetak): ?>
       <div class="divider"></div>
-      <p class="section-title">Sandi siap dibagikan
-        (<?= count($sandiSiap) ?> siswa · ditetapkan <?= e($sandiSiapWaktu ? waktu_id($sandiSiapWaktu) : '-') ?>)</p>
+      <p class="section-title">Sandi yang dapat dibagikan
+        (<?= count($sandiCetak) ?> siswa<?= $sandiSiap ? ' · disiapkan ' . e($sandiSiapWaktu ? waktu_id($sandiSiapWaktu) : '-') : '' ?>)</p>
       <div class="row-actions mb16">
         <a class="btn btn-sm btn-utama" href="cetak_kartu_ujian.php?<?= e(http_build_query(array_filter(['kelas' => $fKelas, 'cari' => $cari]))) ?>" target="_blank">Cetak Kartu Ujian (berisi sandi)</a>
         <a class="btn btn-sm" href="cetak_siswa.php?<?= e(http_build_query(array_filter(['kelas' => $fKelas, 'cari' => $cari]))) ?>" target="_blank">Cetak Data Siswa (kolom Password)</a>
@@ -319,15 +367,17 @@ page_top('Data Siswa');
           $no = 0;
           foreach ($daftar as $r):
               $sid = (int) $r['id'];
-              if (!isset($sandiSiap[$sid])) { continue; }
+              if (!isset($sandiCetak[$sid])) { continue; }
               $no++;
+              $baku = !isset($sandiSiap[$sid]);
           ?>
             <tr>
               <td><?= $no ?></td>
-              <td><b><?= e($r['nama']) ?></b></td>
+              <td><b><?= e($r['nama']) ?></b>
+                <?php if ($baku): ?><br><small class="mut">sandi permanen (dapat dicetak ulang)</small><?php endif; ?></td>
               <td><?= e((string) ($r['nis'] ?: '-')) ?></td>
               <td><?= e((string) ($r['username'] ?: '-')) ?></td>
-              <td class="center"><span class="kotak-kode" id="sandi<?= $sid ?>" style="font-size:.9rem"><?= e($sandiSiap[$sid]) ?></span></td>
+              <td class="center"><span class="kotak-kode" id="sandi<?= $sid ?>" style="font-size:.9rem"><?= e($sandiCetak[$sid]) ?></span></td>
               <td class="kanan"><button class="btn btn-sm" type="button" data-salin="#sandi<?= $sid ?>">Salin</button></td>
             </tr>
           <?php endforeach; ?>
@@ -340,8 +390,10 @@ page_top('Data Siswa');
       </div>
     <?php else: ?>
       <p class="mut mt16" style="font-size:.82rem;margin-bottom:0">
-        Belum ada sandi yang disiapkan pada sesi ini. Kolom <b>Password</b> pada cetak data siswa dan
-        <b>Kartu Ujian</b> akan menampilkan tanda "-" sampai sandi ditetapkan di sini.
+        Belum ada sandi yang dapat dibagikan: siswa belum berakun, atau sandinya sudah diganti sendiri
+        (tidak dapat dibaca lagi). Pilih bentuk <b>Memakai NIS siswa</b> lalu tekan
+        <b>Tetapkan Sandi</b> — kolom <b>Password</b> pada cetak data siswa dan <b>Kartu Ujian</b>
+        akan terisi dan dapat dicetak ulang kapan saja.
       </p>
     <?php endif; ?>
   </div>

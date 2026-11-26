@@ -6,15 +6,16 @@ require_once __DIR__ . '/inc/cetak.php';
 
 require_operator();
 
-// Daftar sandi yang ditetapkan operator pada halaman Data Siswa ("Sandi Akun untuk Dibagikan").
-// Kata sandi tersimpan sebagai hash sehingga tidak dapat dibaca dari basis data.
+// Sandi yang dapat dicetak: dari sesi operator (baru disiapkan) ATAU sandi baku yang jenisnya
+// tercatat pada `users.sandi_info` (sandi awal `siswa123` / sandi = NIS) — lihat
+// sandi_siswa_terbaca(). Sandi acak yang sesinya hilang tidak dapat ditampilkan lagi.
 $sandiSiap = $_SESSION['sandi_siswa']['data'] ?? [];
 
 $fKelas = (int) ($_GET['kelas'] ?? 0);
 $cari = teks($_GET['cari'] ?? '', 60);
 $fAkun = teks($_GET['akun'] ?? '', 10);
 
-$sql = 'SELECT sw.*, k.nama AS kelas, u.username
+$sql = 'SELECT sw.*, k.nama AS kelas, u.username, u.sandi_info
     FROM siswa sw LEFT JOIN kelas k ON k.id = sw.kelas_id
     LEFT JOIN users u ON u.siswa_id = sw.id AND u.sekolah_id = sw.sekolah_id
     WHERE sw.sekolah_id = ?';
@@ -29,9 +30,17 @@ if ($fAkun === 'belum') { $sql .= ' AND u.id IS NULL'; }
 $sql .= ' ORDER BY k.urutan, k.nama, sw.nama';
 $daftar = all($sql, $p);
 $wali = $fKelas > 0 ? (string) val('SELECT g.nama FROM kelas k LEFT JOIN guru g ON g.id = k.wali_id WHERE k.id = ?', [$fKelas], '') : '';
-$adaSandiSandi = 0;
+$sandiCetak = [];
 foreach ($daftar as $r) {
-    if (($sandiSiap[(int) $r['id']] ?? '') !== '') { $adaSandiSandi++; }
+    $sd = sandi_siswa_terbaca($r, $r['sandi_info'] ?? null);
+    if ($sd !== null && $sd !== '') {
+        $sandiCetak[(int) $r['id']] = $sd;
+    }
+}
+$adaSandiSandi = count($sandiCetak);
+$sandiBakuDipakai = 0;
+foreach ($sandiCetak as $sidSandi => $sdSandi) {
+    if (!isset($sandiSiap[$sidSandi])) { $sandiBakuDipakai++; }
 }
 ?><!DOCTYPE html>
 <html lang="id">
@@ -86,7 +95,7 @@ foreach ($daftar as $r) {
         ?></td>
         <td><?= e((string) ($r['telp'] ?: '-')) ?></td>
         <td><?= e((string) ($r['username'] ?: '-')) ?></td>
-        <td><?php $sd = $sandiSiap[(int) $r['id']] ?? ''; ?>
+        <td><?php $sd = $sandiCetak[(int) $r['id']] ?? ''; ?>
           <?= $sd !== '' ? '<b>' . e($sd) . '</b>' : '<span style="color:#777">-</span>' ?></td>
         <td class="tengah"><?php $st = (string) ($r['status'] ?? 'aktif');
           echo $st === 'lulus' ? 'Lulus' : ((int) $r['aktif'] === 1 ? 'Aktif' : 'Nonaktif'); ?></td>
@@ -107,15 +116,24 @@ foreach ($daftar as $r) {
   </table>
   <?php if ($adaSandiSandi === 0): ?>
     <p style="font-size:.75rem;margin-top:6px">
-      <b>Catatan:</b> kolom <b>Password</b> masih bertanda "-" karena sandi siswa belum disiapkan.
+      <b>Catatan:</b> kolom <b>Password</b> masih bertanda "-" karena sandi siswa belum disiapkan
+      atau belum diketahui.
       Kata sandi disimpan dalam bentuk teracak (hash) sehingga tidak dapat dibaca kembali — tetapkan
-      sandi baru lewat halaman <b>Data Siswa → Sandi Akun untuk Dibagikan</b>, lalu cetak ulang.
+      sandi lewat halaman <b>Data Siswa → Akun &amp; Sandi Siswa</b> (pilih bentuk
+      <b>Memakai NIS siswa</b> agar sandi berlaku permanen untuk semua mata ujian), lalu cetak ulang.
     </p>
   <?php else: ?>
     <p style="font-size:.75rem;margin-top:6px">
-      <b>Catatan:</b> kolom <b>Password</b> memuat sandi yang ditetapkan pada
-      <?= e($_SESSION['sandi_siswa']['dibuat'] ?? '') !== '' ? e(waktu_id((string) ($_SESSION['sandi_siswa']['dibuat'] ?? ''))) : 'sesi ini' ?>.
-      Simpan berkas ini dengan aman; sandi tidak dapat ditampilkan lagi setelah sesi berakhir.
+      <b>Catatan:</b> kolom <b>Password</b> memuat sandi yang berlaku
+      <?php if ($sandiBakuDipakai > 0): ?>
+        (<?= (int) $sandiBakuDipakai ?> siswa memakai <b>sandi permanen</b> dari data siswa — dapat dicetak ulang kapan saja)
+      <?php endif; ?>
+      <?= trim((string) ($_SESSION['sandi_siswa']['dibuat'] ?? '')) !== ''
+          ? ', disiapkan ' . e(waktu_id((string) $_SESSION['sandi_siswa']['dibuat']))
+          : '' ?>.
+      Kredensial berlaku untuk <b>semua mata ujian</b>; yang berbeda tiap ujian hanya tokennya.
+      Sandi yang sudah diganti sendiri oleh siswa tidak dapat ditampilkan lagi.
+      Simpan berkas ini dengan aman.
     </p>
   <?php endif; ?>
 

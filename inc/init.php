@@ -31,4 +31,6 @@ ob_start();
 
 require_once __DIR__ . '/helpers.php';
 require_once __DIR__ . '/db.php';
+// v1.25.0: Log Aktivitas (Super Admin) — helper pencatatan masuk/keluar/gagal & sesi online.
+require_once __DIR__ . '/log.php';
 require_once __DIR__ . '/layout.php';

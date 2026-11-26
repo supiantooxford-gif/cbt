@@ -118,6 +118,21 @@ function waktu_id(?string $dt): string
     return tanggal_id(substr($dt, 0, 10)) . ', ' . substr($dt, 11, 5);
 }
 
+/** Nama hari Indonesia: 2026-03-14 -> Sabtu (dipakai lembar cetak daftar hadir & berita acara). */
+function hari_id(?string $ymd): string
+{
+    $t = trim((string) $ymd);
+    if ($t === '') {
+        return '-';
+    }
+    $ts = strtotime(substr($t, 0, 10));
+    if ($ts === false) {
+        return '-';
+    }
+    $hari = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+    return $hari[(int) date('w', $ts)] ?? '-';
+}
+
 /** Angka rapi: 85.5 -> 85,5 (tanpa nol ekor yang mengganggu). */
 function r1($n): string
 {
@@ -397,6 +412,9 @@ function require_login(): array
     }
     gerbang_aktivasi($u);
     gerbang_ujian_siswa($u);
+    // v1.25.0: perbarui waktu aktif sesi untuk daftar "sedang online" pada Log Aktivitas
+    // (paling sering sekali per 60 detik — lihat log_sesi_ping()).
+    log_sesi_ping();
     return $u;
 }
 
@@ -1990,6 +2008,70 @@ function ujian_terbuka(?array $ujian): bool
     return $k === 'buka' || $k === 'selalu';
 }
 
+/**
+ * Teks jadwal ujian untuk LEMBAR CETAK (daftar hadir & berita acara).
+ *
+ * Satu tempat aturan supaya kedua lembar selalu menyebut hari/tanggal/jam yang sama:
+ * acuannya `ujian.mulai`; bila jadwal belum diatur, dipakai tanggal hari ini dan durasi ujian.
+ *
+ * @return array{hari:string,tanggal:string,acuan:string,jam:string,jam_mulai:string,jam_selesai:string,terjadwal:bool}
+ */
+function ujian_jadwal_teks(?array $ujian): array
+{
+    $mulai = trim((string) ($ujian['mulai'] ?? ''));
+    $selesai = trim((string) ($ujian['selesai'] ?? ''));
+    $durasi = (int) ($ujian['durasi'] ?? 0);
+    $acuan = $mulai !== '' ? substr($mulai, 0, 10) : date('Y-m-d');
+    $jamMulai = $mulai !== '' ? substr($mulai, 11, 5) : '';
+    $jamSelesai = $selesai !== '' ? substr($selesai, 11, 5) : '';
+    if ($jamMulai !== '' && $jamSelesai !== '') {
+        $jam = $jamMulai . ' - ' . $jamSelesai;
+    } elseif ($jamMulai !== '') {
+        $jam = $jamMulai . ' - selesai (durasi ' . $durasi . ' menit)';
+    } else {
+        $jam = '....... - ....... (durasi ' . $durasi . ' menit)';
+    }
+    return [
+        'hari' => hari_id($acuan),
+        'tanggal' => tanggal_id($acuan),
+        'acuan' => $acuan,
+        'jam' => $jam,
+        'jam_mulai' => $jamMulai,
+        'jam_selesai' => $jamSelesai,
+        'terjadwal' => $mulai !== '',
+    ];
+}
+
+/**
+ * PESERTA UJIAN untuk lembar cetak: SELURUH siswa aktif pada kelas sasaran ujian —
+ * termasuk siswa yang belum/tidak mengerjakan (permintaan pemilik untuk Daftar Hadir).
+ *
+ * `sesi_status` = status sesi terakhir siswa itu pada ujian ini (null = belum masuk sama sekali),
+ * sehingga pemanggil dapat menghitung hadir/tidak hadir tanpa query sendiri.
+ */
+function ujian_peserta(int $ujianId): array
+{
+    $kelasIds = ujian_kelas_ids($ujianId);
+    if (!$kelasIds || sekolah_id() <= 0) {
+        return [];
+    }
+    $tanda = implode(',', array_fill(0, count($kelasIds), '?'));
+    $p = array_merge([$ujianId, sekolah_id()], $kelasIds);
+    $rows = all("SELECT sw.*, k.nama AS kelas,
+            (SELECT su.status FROM sesi_ujian su
+              WHERE su.ujian_id = ? AND su.siswa_id = sw.id
+              ORDER BY su.id DESC LIMIT 1) AS sesi_status
+        FROM siswa sw LEFT JOIN kelas k ON k.id = sw.kelas_id
+        WHERE sw.sekolah_id = ? AND sw.aktif = 1 AND sw.status = 'aktif'
+          AND sw.kelas_id IN ($tanda)
+        ORDER BY k.urutan, k.nama, sw.nama", $p);
+    foreach ($rows as $i => $r) {
+        $rapi = kelas_nama_rapi((string) $r['kelas']);
+        $rows[$i]['kelas'] = $rapi !== '' ? $rapi : (string) $r['kelas'];
+    }
+    return $rows;
+}
+
 /** Batas percobaan token per sesi (agar tidak bisa ditebak). */
 function token_coba_habis(int $ujianId): bool
 {
@@ -2358,6 +2440,63 @@ function sandi_acak(int $panjang = 8): string
         $s .= $abjad[random_int(0, strlen($abjad) - 1)];
     }
     return $s;
+}
+
+// ------------------------------------------------------------------ sandi siswa (permanen)
+
+/**
+ * Kata sandi BAKU seorang siswa, dihitung dari datanya sendiri (tidak disimpan di mana pun):
+ * **NIS**. Bila NIS kosong atau terlalu pendek (< 6 karakter, batas minimal sandi akun), dipakai
+ * "siswa" + NIS.
+ *
+ * Permintaan pemilik (v1.21.0): *"Nama pengguna/user dan sandi yang diberikan oleh operator ke
+ * siswa bisa digunakan untuk login aplikasi (semua mata ujian) tanpa perlu generate setiap akan
+ * ujian."* Sandi yang dihitung dari data membuat kredensial siswa **permanen** dan masih dapat
+ * dicetak ulang kapan saja (setiap mata ujian) tanpa menetapkan sandi baru.
+ */
+function sandi_siswa_baku(array $sw): string
+{
+    $nis = trim((string) ($sw['nis'] ?? ''));
+    if ($nis === '') {
+        return '';
+    }
+    if (strlen($nis) >= 6) {
+        return $nis;
+    }
+    $s = 'siswa' . $nis;
+    return strlen($s) >= 6 ? $s : '';
+}
+
+/** Jenis sandi yang boleh dicetak ulang: 'siswa123' (sandi awal) dan 'nis' (sandi = NIS). */
+function sandi_info_boleh(?string $info): string
+{
+    $info = strtolower(trim((string) $info));
+    return in_array($info, ['siswa123', 'nis'], true) ? $info : '';
+}
+
+/**
+ * Kata sandi siswa yang MASIH BERLAKU dan boleh dibagikan/dicetak, atau null bila tidak diketahui.
+ *
+ * Urutan: sandi yang baru saja disiapkan operator pada sesi ini → sandi baku menurut
+ * `users.sandi_info`. Sandi acak yang sesinya sudah hilang TIDAK dapat dikembalikan (hanya hash
+ * yang tersimpan) — untuk itu operator dianjurkan memakai sandi baku.
+ */
+function sandi_siswa_terbaca(array $sw, ?string $info): ?string
+{
+    $sid = (int) ($sw['id'] ?? 0);
+    $sesi = trim((string) ($_SESSION['sandi_siswa']['data'][$sid] ?? ''));
+    if ($sesi !== '') {
+        return $sesi;
+    }
+    $jenis = sandi_info_boleh($info);
+    if ($jenis === 'siswa123') {
+        return 'siswa123';
+    }
+    if ($jenis === 'nis') {
+        $baku = sandi_siswa_baku($sw);
+        return $baku !== '' ? $baku : null;
+    }
+    return null;
 }
 
 function nip_bersih($v): string

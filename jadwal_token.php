@@ -9,6 +9,10 @@
  * - Jadwal = `ujian.mulai` .. `ujian.selesai`; di luar jendela itu siswa TIDAK dapat masuk.
  * - Token = `ujian.token` (satu ujian = satu mata pelajaran, jadi token memang per mata pelajaran).
  *   Kosong = ujian tanpa token.
+ *
+ * v1.22.0 (permintaan pemilik): tiap baris ujian punya tombol LEMBAR CETAK ADMINISTRASI —
+ * **Daftar Hadir** (`cetak_daftar_hadir.php`) dan **Berita Acara** (`cetak_berita_acara.php`).
+ * Nama pengawas diketik pada bilah alat lembar cetak dan tidak disimpan.
  */
 declare(strict_types=1);
 require_once __DIR__ . '/inc/init.php';
@@ -157,6 +161,16 @@ page_top('Jadwal Asesmen & Token');
           </td>
           <td class="center"><?= (int) $r['sesi'] ?></td>
           <td class="kanan">
+            <?php // Lembar cetak administrasi ujian (permintaan pemilik, v1.22.0):
+                  // Daftar Hadir (tanda tangan peserta, Operator, Pengawas) dan Berita Acara
+                  // (Pengawas, Operator, Kepala Sekolah/Madrasah). Nama pengawas diketik saat
+                  // mencetak dan tidak disimpan. ?>
+            <div class="row-actions aksi-cetak">
+              <a class="btn btn-sm" href="cetak_daftar_hadir.php?id=<?= (int) $r['id'] ?>" target="_blank"
+                 title="Cetak daftar hadir peserta ujian">Daftar Hadir</a>
+              <a class="btn btn-sm" href="cetak_berita_acara.php?id=<?= (int) $r['id'] ?>" target="_blank"
+                 title="Cetak berita acara pelaksanaan ujian">Berita Acara</a>
+            </div>
             <details class="detail-aksi">
               <summary class="btn btn-sm">Atur</summary>
               <div class="detail-isi">
@@ -251,6 +265,12 @@ page_top('Jadwal Asesmen & Token');
         <li>Token boleh diganti kapan saja; siswa yang belum masuk harus memakai token terbaru.</li>
         <li>Uji coba token dilakukan maksimal <?= (int) TOKEN_MAKS_COBA ?> kali per sesi siswa.</li>
         <li>Ujian tanpa jadwal dan tanpa token tetap dapat dikerjakan selama statusnya aktif.</li>
+        <li><b>Daftar Hadir &amp; Berita Acara</b> — dua tautan pertama pada kolom <b>Aksi</b> mencetak
+          lembar administrasi ujian (A4 potrait). <b>Daftar hadir</b> memuat seluruh siswa kelas sasaran
+          beserta kolom tanda tangan, lalu ditandatangani <b>Operator</b> dan <b>Pengawas</b>;
+          <b>berita acara</b> ditandatangani <b>Pengawas</b>, <b>Operator</b>, dan <b>Kepala
+          Sekolah/Madrasah</b>. Nama pengawas diketik pada lembar cetak dan tidak disimpan, sedangkan
+          nama operator serta kepala sekolah/madrasah terisi otomatis.</li>
       </ul>
     </div>
   </div>

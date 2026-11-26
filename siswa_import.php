@@ -163,9 +163,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             $akun = $nis !== '' ? $nis : username_dari_nama($nama);
                         }
                         $uname = username_unik($akun);
-                        q('INSERT INTO users (sekolah_id, nama, username, password, role, siswa_id, aktif, dibuat)
-                           VALUES (?,?,?,?,?,?,1,?)',
-                            [sekolah_id(), $nama, $uname, password_hash('siswa123', PASSWORD_DEFAULT), 'siswa', $swId, date('Y-m-d H:i:s')]);
+                        q('INSERT INTO users (sekolah_id, nama, username, password, sandi_info, role, siswa_id, aktif, dibuat)
+                           VALUES (?,?,?,?,?,?,?,1,?)',
+                            [sekolah_id(), $nama, $uname, password_hash('siswa123', PASSWORD_DEFAULT), 'siswa123',
+                                'siswa', $swId, date('Y-m-d H:i:s')]);
                     }
                 }
                 $masuk++;

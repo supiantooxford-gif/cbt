@@ -6,6 +6,18 @@
  */
 declare(strict_types=1);
 
+/**
+ * PEMBATAS BANK SOAL MENURUT PERAN (permintaan pemilik v1.24.0).
+ *
+ * Akun GURU hanya boleh melihat/mengunduh/mencetak soal dari ujian MILIKNYA SENDIRI; yang boleh
+ * melihat seluruh bank soal sekolah hanyalah operator (dan Super Admin dalam konteks sekolah).
+ * Mengembalikan id guru sebagai pembatas, atau 0 bila tidak dibatasi.
+ */
+function bank_batas_guru(): int
+{
+    return is_guru() ? max(0, (int) (guru_saya()['id'] ?? 0)) : 0;
+}
+
 /** Saringan bank soal dari parameter GET (dibersihkan). */
 function bank_saring(): array
 {
@@ -13,7 +25,9 @@ function bank_saring(): array
         'mapel'  => (int) ($_GET['mapel'] ?? 0),
         'ujian'  => (int) ($_GET['ujian'] ?? 0),
         'jenis'  => teks($_GET['jenis'] ?? '', 12),
-        'guru'   => (int) ($_GET['guru'] ?? 0),
+        // Akun guru TIDAK dapat memilih guru penyusun lain: nilai kiriman diabaikan (penjaga memakai
+        // PERAN, jadi guru yang belum tertaut ke baris `guru` pun tidak bisa melihat guru lain).
+        'guru'   => is_guru() ? 0 : (int) ($_GET['guru'] ?? 0),
         'gambar' => teks($_GET['gambar'] ?? '', 6),
         'cari'   => teks($_GET['cari'] ?? '', 80),
     ];
@@ -36,6 +50,13 @@ function bank_soal_list(array $f = []): array
         $p[] = (string) $f['jenis'];
     }
     if ((int) ($f['guru'] ?? 0) > 0) { $sql .= ' AND uj.guru_id = ?'; $p[] = (int) $f['guru']; }
+    // 🚨 Akun guru HANYA melihat soal dari ujian miliknya sendiri. Pembatas ini dipasang di sini
+    // (satu sumber aturan) supaya halaman, unduhan Word, dan lembar cetak tidak pernah berbeda;
+    // JANGAN dihapus walau saringan di URL diubah-ubah (mis. `?guru=<id guru lain>`).
+    if (is_guru()) {
+        $sql .= ' AND uj.guru_id = ?';
+        $p[] = bank_batas_guru();
+    }
     if (($f['gambar'] ?? '') === 'ada') { $sql .= ' AND s.gambar IS NOT NULL AND s.gambar <> ""'; }
     if (($f['gambar'] ?? '') === 'tanpa') { $sql .= ' AND (s.gambar IS NULL OR s.gambar = "")'; }
     if (($f['cari'] ?? '') !== '') {

@@ -303,10 +303,24 @@
         return arr.length ? arr : null;
       }
       if (jenis === 'bs' || jenis === 'jodoh') {
-        var n = parseInt(card.getAttribute('data-jumlah') || '0', 10);
+        // Jumlah baris jawaban ada pada elemen DALAM kartu soal (`<div data-jumlah="…">`),
+        // bukan pada kartu itu sendiri. Membacanya hanya dari kartu membuat `n` selalu 0 →
+        // jawaban benar/salah & menjodohkan tidak pernah terkirim dan nomor soalnya tidak
+        // pernah berwarna hijau (bug nyata yang dilaporkan pemilik). Baca keduanya.
+        var kotakJumlah = card.querySelector('[data-jumlah]');
+        var n = parseInt(card.getAttribute('data-jumlah') ||
+          (kotakJumlah ? kotakJumlah.getAttribute('data-jumlah') : '') || '0', 10);
         var out = [], ada = false;
         for (var i = 0; i < n; i++) {
-          var el = $('[name="soal_' + id + '_' + i + '"]:checked', card) || $('[name="soal_' + id + '_' + i + '"]', card);
+          var namaBaris = 'soal_' + id + '_' + i;
+          // Radio benar/salah WAJIB benar-benar terpilih (radio yang belum dipilih tetap punya
+          // atribut value, sehingga tidak boleh dibaca sebagai jawaban). Select menjodohkan
+          // dibaca nilainya ('' = belum dipilih).
+          var el = $('[name="' + namaBaris + '"]:checked', card);
+          if (!el) {
+            var lain = $('[name="' + namaBaris + '"]', card);
+            if (lain && lain.tagName === 'SELECT') { el = lain; }
+          }
           var v = el ? String(el.value) : '';
           if (v !== '') { ada = true; }
           out.push(v);

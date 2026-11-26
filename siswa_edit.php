@@ -75,9 +75,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($buatAkun && !one('SELECT id FROM users WHERE siswa_id = ? AND sekolah_id = ?', [$id, sekolah_id()])) {
             $dasar = $form['nis'] !== '' ? $form['nis'] : username_dari_nama($form['nama']);
             $uname = username_unik($dasar);
-            q('INSERT INTO users (sekolah_id, nama, username, password, role, siswa_id, aktif, dibuat)
-               VALUES (?,?,?,?,?,?,1,?)',
-                [sekolah_id(), $form['nama'], $uname, password_hash('siswa123', PASSWORD_DEFAULT), 'siswa', $id, date('Y-m-d H:i:s')]);
+            q('INSERT INTO users (sekolah_id, nama, username, password, sandi_info, role, siswa_id, aktif, dibuat)
+               VALUES (?,?,?,?,?,?,?,1,?)',
+                [sekolah_id(), $form['nama'], $uname, password_hash('siswa123', PASSWORD_DEFAULT), 'siswa123',
+                    'siswa', $id, date('Y-m-d H:i:s')]);
             flash('Data siswa disimpan. Akun dibuat — nama pengguna: ' . $uname . ', kata sandi awal: siswa123', 'ok');
         } else {
             flash('Data siswa disimpan.', 'ok');

@@ -89,7 +89,9 @@ H=$(curl -s -b "$OP" -o /tmp/cbt_ku_list.html -w '%{http_code}' "$BASE/siswa.php
 cek "halaman Data Siswa (200)" "$H" "200"
 LIST=$(cat /tmp/cbt_ku_list.html)
 cari "$LIST" "Sandi Akun untuk Dibagikan" "kartu sandi siap-bagi tampil"
-cari "$LIST" "tidak dapat ditampilkan kembali" "penjelasan mengapa sandi perlu ditetapkan"
+cari "$LIST" "Satu akun dipakai untuk semua mata ujian" "penjelasan: satu akun untuk semua mata ujian"
+cari "$LIST" "Memakai NIS siswa" "pilihan sandi permanen (memakai NIS) tersedia"
+cari "$LIST" "acak" "pilihan sandi acak sekali pakai tetap ada"
 cari "$LIST" "Cetak Kartu Ujian" "tombol Cetak Kartu Ujian tampil"
 # tanpa sandi: kartu ujian mengarahkan kembali dengan pesan
 H=$(curl -s -b "$OP" -o /dev/null -w '%{http_code} %{redirect_url}' "$BASE/cetak_kartu_ujian.php")
@@ -141,7 +143,7 @@ cari "$KARTU" "ku-sandi" "sandi tercetak pada kartu"
 cari "$KARTU" "print-color-adjust" "warna kartu ikut tercetak"
 JML_KARTU=$(printf '%s' "$KARTU" | grep -o 'class="ku-kartu"' | wc -l)
 if [ "$JML_KARTU" -ge 2 ]; then ok "jumlah kartu pada lembar: $JML_KARTU"; else no "kartu tidak terbentuk ($JML_KARTU)"; fi
-cari "$KARTU" "Simpan/cetak berkas ini sebelum menutup sesi" "peringatan menyimpan berkas tampil"
+cari "$KARTU" "berlaku untuk <b>semua mata ujian</b>" "kartu menyebut kredensial berlaku untuk semua mata ujian"
 # saringan kelas dihormati
 KELAS=$(sql "SELECT id FROM kelas ORDER BY id LIMIT 1")
 H=$(curl -s -b "$OP" "$BASE/cetak_kartu_ujian.php?kelas=$KELAS")
@@ -156,7 +158,7 @@ cari "$DS" "<th>Password</th>" "kolom Password ada pada cetak data siswa"
 URUT=$(printf '%s' "$DS" | tr -d '\n' | grep -o '<th>Akun</th><th>Password</th>' | head -1)
 cek "kolom Password tepat SETELAH kolom Akun" "$URUT" "<th>Akun</th><th>Password</th>"
 cari "$DS" "sandi tercetak" "ringkasan menyebut jumlah sandi tercetak"
-cari "$DS" "sandi tidak dapat ditampilkan lagi\|Sandi tidak dapat ditampilkan\|sandi tidak dapat" "catatan keamanan pada lembar cetak"
+cari "$DS" "tidak dapat ditampilkan lagi" "catatan keamanan pada lembar cetak"
 # jumlah kolom tabel konsisten (th vs td baris data)
 TH=$(printf '%s' "$DS" | sed -n '/<thead>/,/<\/thead>/p' | grep -o '<th[ >]' | wc -l)
 cek "jumlah kolom judul = 12" "$TH" "12"
@@ -168,6 +170,114 @@ H2=$(curl -s -b "$OP2" "$BASE/cetak_siswa.php")
 cari "$H2" "<th>Password</th>" "kolom Password tetap ada pada sesi yang belum menyiapkan sandi"
 cari "$H2" 'color:#777">-<' "sandi kosong ditandai tanda hubung"
 cari "$H2" "belum disiapkan" "catatan cara menyiapkan sandi tampil"
+
+echo "== D. KREDENSIAL PERMANEN: satu akun untuk SEMUA mata ujian (v1.21.0) =="
+# Permintaan pemilik: "Nama pengguna/user dan sandi yang diberikan operator ke siswa bisa dipakai
+# untuk login aplikasi (semua mata ujian) tanpa perlu generate setiap akan ujian. Hanya token
+# setiap mapel yang dibuat berbeda setiap ujian."
+# Cara kerjanya: sandi baku = NIS siswa (dihitung dari data, `users.sandi_info='nis'`), sehingga
+# sandi dapat DICETAK ULANG kapan saja tanpa menetapkan sandi baru.
+T=$(csrf "$OP" siswa.php)
+curl -s -L -b "$OP" -c "$OP" -o /dev/null -d "csrf=$T" -d 'aksi=sandi_siap' -d 'mode=nis' \
+  -d 'lingkup=semua' -d 'konfirmasi=SETUJUI' "$BASE/siswa.php"
+JML_AKTIF=$(sql "SELECT COUNT(*) FROM siswa WHERE sekolah_id = 1 AND aktif = 1")
+cek "semua siswa aktif memakai sandi baku NIS" \
+  "$(sql "SELECT COUNT(*) FROM users u JOIN siswa s ON s.id = u.siswa_id WHERE u.sekolah_id = 1 AND u.sandi_info = 'nis'")" "$JML_AKTIF"
+# sandi akun benar-benar = NIS (NIS "S-001" < 6 karakter → sandi baku "siswaS-001")
+COCOK=$(DBU="$DB" UN="siswa1" SANDI="siswaS-001" php -d extension=pdo -d extension=pdo_sqlite -r '
+$p = new PDO("sqlite:" . getenv("DBU"));
+$st = $p->prepare("SELECT password FROM users WHERE username = ?");
+$st->execute([getenv("UN")]);
+$h = (string) $st->fetchColumn();
+echo $h !== "" && password_verify(getenv("SANDI"), $h) ? "cocok" : "tidak";')
+cek "kata sandi akun siswa = NIS siswa" "$COCOK" "cocok"
+# Sesi operator BARU (tanpa menyiapkan sandi apa pun) tetap dapat mencetak akun + sandi.
+OP3=/tmp/cbt_ku_op3.jar
+masuk "$OP3" operator1 sandi12345
+
+# Tombol "Bersihkan dari Sesi" HANYA membersihkan daftar di sesi — TIDAK boleh mengubah sandi
+# (dulu aksi ini tidak terjangkau sehingga justru menetapkan sandi acak baru secara diam-diam).
+T=$(csrf "$OP3" siswa.php)
+BERSIH=$(curl -s -L -b "$OP3" -c "$OP3" -d "csrf=$T" -d 'aksi=sandi_lupakan' "$BASE/siswa.php")
+cari "$BERSIH" "sandi siswa TIDAK diubah" "tombol Bersihkan dari Sesi bekerja tanpa mengubah sandi"
+MASIH2=$(DBU="$DB" UN="siswa1" SANDI="siswaS-001" php -d extension=pdo -d extension=pdo_sqlite -r '
+$p = new PDO("sqlite:" . getenv("DBU"));
+$st = $p->prepare("SELECT password FROM users WHERE username = ?");
+$st->execute([getenv("UN")]);
+$h = (string) $st->fetchColumn();
+echo $h !== "" && password_verify(getenv("SANDI"), $h) ? "tetap" : "berubah";')
+cek "sandi TIDAK berubah setelah daftar sandi dibersihkan dari sesi" "$MASIH2" "tetap"
+
+H=$(curl -s -b "$OP3" -o /tmp/cbt_ku_kartu3.html -w '%{http_code}' "$BASE/cetak_kartu_ujian.php")
+cek "kartu ujian tercetak tanpa menyiapkan sandi baru (200)" "$H" "200"
+KARTU3=$(cat /tmp/cbt_ku_kartu3.html)
+cari "$KARTU3" "siswaS-001" "sandi permanen tercetak dari data siswa (tanpa generate ulang)"
+cari "$KARTU3" "sandi permanen" "kartu menyebut sandi bersifat permanen"
+# Menekan "Tetapkan Sandi" lagi (meniru sebelum ujian berikutnya) TIDAK mengubah sandi.
+T=$(csrf "$OP3" siswa.php)
+curl -s -L -b "$OP3" -c "$OP3" -o /dev/null -d "csrf=$T" -d 'aksi=sandi_siap' -d 'mode=nis' \
+  -d 'lingkup=semua' -d 'konfirmasi=SETUJUI' "$BASE/siswa.php"
+MASIH=$(DBU="$DB" UN="siswa1" SANDI="siswaS-001" php -d extension=pdo -d extension=pdo_sqlite -r '
+$p = new PDO("sqlite:" . getenv("DBU"));
+$st = $p->prepare("SELECT password FROM users WHERE username = ?");
+$st->execute([getenv("UN")]);
+$h = (string) $st->fetchColumn();
+echo $h !== "" && password_verify(getenv("SANDI"), $h) ? "tetap" : "berubah";')
+cek "menetapkan ulang sandi baku TIDAK membatalkan sandi yang sudah dibagikan" "$MASIH" "tetap"
+# UJIAN KEDUA (mata pelajaran lain) dibuat pada salinan: akun yang sama harus tetap bisa dipakai.
+KERJA_APP="$KERJA" CBT_DB_FILE="$DB" php -d extension=pdo -d extension=pdo_sqlite <<'PHP' >/dev/null
+<?php
+require getenv('KERJA_APP') . '/inc/init.php';
+$uj = one('SELECT * FROM ujian WHERE sekolah_id = 1 ORDER BY id LIMIT 1');
+$ada = val('SELECT id FROM ujian WHERE sekolah_id = 1 AND judul = ?', ['Ujian Kedua (Mapel Lain)']);
+if (!$ada) {
+    q('INSERT INTO ujian (sekolah_id, mapel_id, guru_id, judul, keterangan, jenis_ujian, durasi,
+            acak_soal, acak_opsi, tampilkan_hasil, status, dibuat, diubah)
+       VALUES (?,?,?,?,?,?,?,0,0,1,?,?,?)',
+        [1, (int) $uj['mapel_id'], (int) $uj['guru_id'], 'Ujian Kedua (Mapel Lain)', '', 'Ujian Sekolah', 60,
+            'aktif', date('Y-m-d H:i:s'), date('Y-m-d H:i:s')]);
+    $id2 = (int) db()->lastInsertId();
+    foreach (all('SELECT kelas_id FROM ujian_kelas WHERE ujian_id = ?', [(int) $uj['id']]) as $uk) {
+        q('INSERT OR IGNORE INTO ujian_kelas (ujian_id, kelas_id) VALUES (?, ?)', [$id2, (int) $uk['kelas_id']]);
+    }
+    q('INSERT INTO soal (sekolah_id, ujian_id, jenis, pertanyaan, opsi, jawaban, skor, urutan, dibuat)
+       VALUES (1,?,?,?,?,?,1,10,?)',
+        [$id2, 'pg', 'Soal mapel lain', '["A","B"]', '0', date('Y-m-d H:i:s')]);
+}
+PHP
+UJ2=$(sql "SELECT id FROM ujian WHERE sekolah_id = 1 AND judul = 'Ujian Kedua (Mapel Lain)'")
+cek "ujian kedua tersedia pada salinan uji" "$([ -n "$UJ2" ] && echo ada)" "ada"
+SW2=/tmp/cbt_ku_sw2.jar
+masuk "$SW2" siswa1 siswaS-001
+# index.php pada akun siswa memang mengalihkan ke daftar ujian (302) — yang diperiksa di sini:
+# login BERHASIL (dialihkan ke ujian_siswa.php, bukan kembali ke halaman masuk).
+LOGIN_OK=$(curl -s -b "$SW2" -c "$SW2" -o /dev/null -w '%{http_code} %{redirect_url}' "$BASE/index.php")
+cari "$LOGIN_OK" '^302 .*ujian_siswa.php' "siswa masuk dengan akun yang sama (bukan akun per ujian)"
+DAFTAR_UJIAN=$(curl -s -b "$SW2" -c "$SW2" "$BASE/ujian_siswa.php")
+cari "$DAFTAR_UJIAN" "Ulangan Harian Matematika" "ujian pertama tampil untuk akun itu"
+cari "$DAFTAR_UJIAN" "Ujian Kedua (Mapel Lain)" "ujian kedua (mapel lain) juga tampil untuk akun yang SAMA"
+cek "ujian kedua dapat dibuka dengan akun yang sama" \
+  "$(curl -s -b "$SW2" -c "$SW2" -o /dev/null -w '%{http_code}' "$BASE/kerjakan.php?id=$UJ2")" "200"
+# Sandi yang sudah diganti sendiri oleh siswa tidak lagi dicetak (dan tidak dapat dibaca lagi).
+# Prasyarat: sesi ujian siswa dihapus pada SALINAN — selama sesi berjalan, akun siswa terkunci pada
+# halaman pengerjaan sehingga POST ke akun.php dialihkan (gerbang_ujian_siswa).
+# (Kutip tunggal di dalam SQL tidak boleh ditulis pada blok php -r di skrip bash → pakai heredoc.)
+CBT_DB_FILE="$DB" php -d extension=pdo -d extension=pdo_sqlite <<'PHP'
+<?php
+$p = new PDO('sqlite:' . getenv('CBT_DB_FILE'));
+$swid = (int) $p->query("SELECT id FROM siswa WHERE nis = 'S-001'")->fetchColumn();
+$p->exec('DELETE FROM jawaban WHERE sesi_id IN (SELECT id FROM sesi_ujian WHERE siswa_id = ' . $swid . ')');
+$p->exec('DELETE FROM sesi_ujian WHERE siswa_id = ' . $swid);
+PHP
+T=$(csrf "$SW2" akun.php)
+curl -s -b "$SW2" -c "$SW2" -o /dev/null -d "csrf=$T" -d 'aksi=sandi' -d 'lama=siswaS-001' \
+  -d 'baru=SandiPilihanSiswa99' -d 'ulang=SandiPilihanSiswa99' "$BASE/akun.php"
+cek "sandi pilihan siswa tidak lagi ditandai permanen" \
+  "$(sql "SELECT CASE WHEN sandi_info IS NULL THEN 'kosong' ELSE sandi_info END FROM users WHERE username = 'siswa1'")" "kosong"
+OP4=/tmp/cbt_ku_op4.jar
+masuk "$OP4" operator1 sandi12345
+KARTU4=$(curl -s -b "$OP4" "$BASE/cetak_kartu_ujian.php")
+cari "$KARTU4" "belum diketahui" "kartu menandai sandi yang sudah diganti sendiri (tidak dicetak)"
 
 echo
 echo "===== HASIL: $LULUS lulus, $GAGAL gagal ====="

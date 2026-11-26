@@ -25,6 +25,9 @@ function menu_sidebar(): array
             $item('index.php', 'Ringkasan', 'dashboard'),
             $item('sekolah.php', 'Kelola Sekolah', 'sekolah'),
             $item('tarik_eguru.php', 'Tarik Data dari e-GURU', 'impor'),
+            // v1.25.0 (permintaan pemilik): Log Aktivitas — riwayat masuk/keluar/gagal + pengguna
+            // online, isinya sama dengan aplikasi e-PKKM. Lencana = jumlah sesi yang sedang online.
+            $item('log.php', 'Log Aktivitas', 'jam', log_jumlah_online()),
         ]];
         // MENU "PENGATURAN" BERISI SUB MENU (permintaan pemilik v1.19.0).
         // Kelima menu pengaturan tingkat aplikasi dikelompokkan di dalam satu menu buka-tutup

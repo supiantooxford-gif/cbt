@@ -133,10 +133,14 @@ done
 echo "== 4c. Halaman Status & Aktivasi operator pada data nyata (nominal, WA, rekening) =="
 # Nilai yang DIHARAPKAN dibaca dari basis data (dengan konstanta sebagai cadangan) — pemilik boleh
 # saja sudah mengubahnya lewat menu "Biaya & Aktivasi", jadi uji ini TIDAK memakai angka mati.
+# ⚠️ Nominal HARUS dihitung dengan aturan yang sama seperti halaman `aktivasi.php`
+# (`aktivasi_biaya_berlaku()`): lembaga yang SUDAH pernah aktivasi ditawari BIAYA LANGGANAN, bukan
+# biaya aktivasi pertama. Dulu di sini selalu dipakai biaya aktivasi pertama sehingga pemeriksaan
+# gagal palsu pada data nyata (sekolahnya sudah aktif → halaman menampilkan tarif langganan).
 HARAP_NOMINAL=$(php -d extension=pdo -d extension=pdo_sqlite -r '
 require "'"$KERJA"'/inc/init.php";
-$p = (int) val("SELECT COALESCE((SELECT nilai FROM app_pengaturan WHERE kunci = ?), ?)", ["aktivasi_biaya", AKTIVASI_BIAYA]);
-echo "Rp. " . number_format($p, 0, ",", ".");')
+$s = one("SELECT * FROM sekolah WHERE id = ?", ['"$SID"']);
+echo rupiah(aktivasi_biaya_berlaku($s));')
 HARAP_REK=$(php -d extension=pdo -d extension=pdo_sqlite -r '
 require "'"$KERJA"'/inc/init.php";
 echo trim(app_setting("aktivasi_rekening", AKTIVASI_REKENING));')
@@ -182,7 +186,12 @@ pb(){ php -d extension=pdo -d extension=pdo_sqlite -r '
 $p = new PDO("sqlite:" . $argv[1]);
 echo (string) $p->query($argv[2])->fetchColumn();' "$DB" "$1"; }
 
-AKTIF=$(pb "SELECT id FROM ujian WHERE status = 'aktif' ORDER BY id LIMIT 1")
+AKTIF=$(pb "SELECT u.id FROM ujian u
+              JOIN siswa s ON s.id = (SELECT siswa_id FROM users
+                                       WHERE role = 'siswa' AND siswa_id IS NOT NULL ORDER BY id LIMIT 1)
+              JOIN ujian_kelas uk ON uk.ujian_id = u.id AND uk.kelas_id = s.kelas_id
+             WHERE u.status = 'aktif' AND u.sekolah_id = s.sekolah_id
+             ORDER BY u.id LIMIT 1")
 SISWA_UJI=$(pb "SELECT username FROM users WHERE role = 'siswa' AND siswa_id IS NOT NULL ORDER BY id LIMIT 1")
 
 if [ -n "$SISWA_UJI" ] && [ -n "$AKTIF" ]; then

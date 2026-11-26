@@ -63,10 +63,20 @@ if ($tersedia && $sekolah) {
         $eRingkas = eguru_ringkas((int) $eSekolah['id']);
     }
 }
-// Daftar SELURUH lembaga yang ada di aplikasi e-GURU (dibaca langsung setiap halaman dibuka,
-// jadi sekolah yang baru mendaftar di e-GURU langsung muncul) + keterangan sudah/belum ditarik.
-$egDaftar = $tersedia ? eguru_sekolah_lengkap() : [];
+// Daftar lembaga yang ada di aplikasi e-GURU (dibaca langsung setiap halaman dibuka, jadi lembaga
+// yang baru aktivasi di e-GURU langsung muncul) + keterangan sudah/belum ditarik.
+// v1.26.0 (permintaan pemilik): daftar ini HANYA memuat lembaga yang statusnya AKTIF di e-GURU
+// (sudah melakukan aktivasi). Aturannya satu tempat: `eguru_sekolah_aktif_saja()` /
+// `eguru_sekolah_sudah_aktivasi()` pada inc/eguru.php — jangan menyaring sendiri di halaman.
+$egSemua = $tersedia ? eguru_sekolah_lengkap() : [];
+$egDaftar = eguru_sekolah_aktif_saja($egSemua);
+$egSembunyi = max(0, count($egSemua) - count($egDaftar));   // belum/tidak lagi aktivasi
 $egHitung = eguru_ringkas_status($egDaftar);
+// PENCARIAN NAMA LEMBAGA (permintaan pemilik) — kotak cari pada baris pil ringkasan. Formulir
+// GET biasa sehingga tetap bekerja tanpa JavaScript; penyaringan memakai SATU aturan di
+// `eguru_lembaga_saring()`. Pil ringkasan tetap menghitung SELURUH lembaga (bukan hasil saring).
+$cari = trim((string) ($_GET['cari'] ?? ''));
+$egTampil = eguru_lembaga_saring($egDaftar, $cari);
 $cbtTanpa = $tersedia ? eguru_cbt_tanpa_pasangan() : [];
 $dampak = $sekolah ? sekolah_dampak(sekolah_id()) : ['guru' => 0, 'siswa' => 0, 'akun' => 0];
 
@@ -76,23 +86,72 @@ if (!$sekolah):
 ?>
 <div class="card">
   <div class="card-head"><h3>Pilih Sekolah/Madrasah</h3>
-    <div class="sub">Daftar di bawah adalah <b>seluruh sekolah/madrasah yang ada di aplikasi
-      e-GURU</b> — dibaca langsung setiap halaman ini dibuka, jadi sekolah yang baru mendaftar
-      di e-GURU langsung muncul di sini.</div>
+    <div class="sub">Daftar di bawah adalah sekolah/madrasah yang <b>statusnya aktif di aplikasi
+      e-GURU</b> (sudah melakukan aktivasi) — dibaca langsung setiap halaman ini dibuka, jadi
+      lembaga yang baru aktivasi di e-GURU langsung muncul di sini.</div>
   </div>
   <div class="card-body">
     <?php if (!$tersedia): ?>
       <div class="alert alert-err"><?= e(eguru_galat()) ?></div>
     <?php else: ?>
-      <div class="chip-list" style="margin-bottom:12px">
-        <span class="pil pil-info"><?= (int) $egHitung['total'] ?> lembaga di e-GURU</span>
-        <span class="pil pil-ok"><?= (int) $egHitung['sudah'] ?> sudah ditarik</span>
-        <span class="pil pil-warn"><?= (int) $egHitung['belum'] ?> belum ditarik</span>
-        <span class="pil pil-mut"><?= (int) $egHitung['tanpa'] ?> belum ada di CBT</span>
+      <div class="tarik-alat">
+        <div class="chip-list">
+          <span class="pil pil-info"><?= (int) $egHitung['total'] ?> lembaga aktif di e-GURU</span>
+          <span class="pil pil-ok"><?= (int) $egHitung['sudah'] ?> sudah ditarik</span>
+          <span class="pil pil-warn"><?= (int) $egHitung['belum'] ?> belum ditarik</span>
+          <span class="pil pil-mut"><?= (int) $egHitung['tanpa'] ?> belum ada di CBT</span>
+        </div>
+        <?php // KOTAK CARI (permintaan pemilik): "tambahkan fitur cari untuk mempercepat pencarian
+              // nama lembaga yang ingin di tarik datanya". Diletakkan pada baris pil ringkasan,
+              // sejajar kanan — sama dengan letak kotak merah pada tangkapan layar pemilik. ?>
+        <form class="tarik-cari" method="get" action="tarik_eguru.php" role="search">
+          <input type="search" id="cariLembaga" name="cari" value="<?= e($cari) ?>"
+                 placeholder="Cari nama lembaga…" aria-label="Cari nama sekolah/madrasah e-GURU"
+                 autocomplete="off">
+          <button class="btn btn-utama btn-sm" type="submit"><?= ikon('cari', 15) ?> Cari</button>
+          <?php if ($cari !== ''): ?>
+            <a class="btn btn-sm" href="tarik_eguru.php" title="Hapus pencarian">Reset</a>
+          <?php endif; ?>
+        </form>
       </div>
-      <p class="mut">Pilih lembaga yang datanya akan ditarik, lalu tekan <b>Buka</b>. Lembaga yang
+      <?php // KETERANGAN PENYARINGAN AKTIVASI (permintaan pemilik v1.26.0): jumlah lembaga yang
+            // disembunyikan karena belum aktivasi di e-GURU + penjelasan singkat. Angkanya dari
+            // selisih SELURUH lembaga e-GURU dengan yang aktif — jangan menghitung ulang di sini. ?>
+      <?php if (eguru_kolom_aktivasi()): ?>
+        <div class="tarik-aktivasi" id="ketAktivasiLembaga">
+          <?= ikon('aktivasi', 20) ?>
+          <div class="tarik-aktivasi-teks">
+            Daftar ini <b>hanya memuat lembaga yang sudah melakukan aktivasi</b> di e-GURU.
+            <?php if ($egSembunyi > 0): ?>
+              <b><?= (int) $egSembunyi ?></b> lembaga disembunyikan karena belum aktivasi (masih
+              masa uji coba, masa aktifnya sudah berakhir, atau dinonaktifkan di e-GURU) —
+              lembaga itu muncul sendiri di sini setelah melakukan aktivasi di e-GURU.
+            <?php else: ?>
+              <b>0</b> lembaga disembunyikan karena seluruh lembaga di e-GURU sudah melakukan
+              aktivasi.
+            <?php endif; ?>
+          </div>
+        </div>
+      <?php endif; ?>
+      <p class="mut" style="margin-top:12px">Pilih lembaga yang datanya akan ditarik, lalu tekan <b>Buka</b>. Lembaga yang
         belum punya pasangan di CBT dapat dibuatkan sekolahnya lebih dahulu lewat tombol
         <b>Buat di CBT</b>.</p>
+      <?php if ($cari !== ''): ?>
+        <p class="mut" id="ketCariLembaga">Menampilkan <b><?= count($egTampil) ?></b> dari
+          <b><?= (int) $egHitung['total'] ?></b> lembaga untuk kata kunci
+          <b>&ldquo;<?= e($cari) ?>&rdquo;</b> —
+          <a href="tarik_eguru.php">Tampilkan semua lembaga</a>.</p>
+      <?php endif; ?>
+      <?php if ($cari !== '' && !$egTampil): ?>
+        <div class="tarik-kosong">
+          <?= ikon('cari', 34) ?>
+          <h3>Tidak ada lembaga yang cocok</h3>
+          <p>Tidak ada sekolah/madrasah pada e-GURU yang namanya memuat
+            <b>&ldquo;<?= e($cari) ?>&rdquo;</b>. Coba bagian lain dari nama lembaga — misalnya
+            <i>MA. Sirojuth Tholibiin Mootilango</i> cukup diketik <i>tholibiin</i>.</p>
+          <a class="btn btn-utama btn-sm" href="tarik_eguru.php">Tampilkan semua lembaga</a>
+        </div>
+      <?php else: ?>
       <div class="table-wrap">
         <table class="tbl" id="tblEguru">
           <thead><tr><th>No</th><th>Nama Sekolah/Madrasah (e-GURU)</th><th>Jenis</th>
@@ -101,7 +160,7 @@ if (!$sekolah):
           <tbody>
           <?php
           $no = 0;
-          foreach ($egDaftar as $eg):
+          foreach ($egTampil as $eg):
               $no++;
               $st = $eg['status'];
               $cbtPas = $eg['cbt'];
@@ -137,8 +196,11 @@ if (!$sekolah):
               </td>
             </tr>
           <?php endforeach; ?>
-          <?php if (!$egDaftar): ?>
+          <?php if (!$egSemua): ?>
             <tr><td colspan="7" class="mut">Belum ada sekolah/madrasah pada aplikasi e-GURU.</td></tr>
+          <?php elseif (!$egDaftar): ?>
+            <tr><td colspan="7" class="mut">Belum ada lembaga di e-GURU yang statusnya aktif —
+              daftar ini hanya memuat lembaga yang sudah melakukan aktivasi.</td></tr>
           <?php endif; ?>
           </tbody>
         </table>
@@ -148,7 +210,8 @@ if (!$sekolah):
         dicantumkan). <span class="pil pil-warn">Belum ditarik</span> = sekolahnya sudah ada di CBT
         tetapi datanya belum pernah ditarik. <span class="pil pil-mut">Belum ada di CBT</span> =
         lembaganya belum dibuat di CBT.</p>
-    <?php endif; ?>
+      <?php endif; // hasil pencarian vs tabel penuh ?>
+    <?php endif; // daftar lembaga e-GURU tersedia ?>
   </div>
 </div>
 
