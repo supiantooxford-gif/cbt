@@ -1,15 +1,21 @@
 /* =====================================================================================
-   Uji tampilan KARTU UJIAN (Playwright):
-   - Kartu berukuran 90 x 62 mm, 2 kolom x 4 baris per lembar A4 potrait.
-   - Isi kartu: Nama, Jenis Kelamin, Kelas, Akun, Password (sandi tampil).
-   - Sandi benar-benar tercetak dari daftar siap-bagi (bukan tanda "-").
-   - Tanpa luapan mendatar; jumlah halaman PDF = jumlah lembar sebenarnya.
+   Uji tampilan KARTU PESERTA UJIAN (Playwright) — desain v1.29.0 (biru navy + gelombang):
+   - 🚨 TIDAK ADA kartu yang terpotong saat dicetak: setiap lembar = 1 halaman A4 berisi
+     8 kartu (2 kolom × 4 baris), dan tidak ada kartu yang melewati tepi lembarnya.
+   - Desain: pita navy + gelombang (atas & bawah), logo + nama lembaga, judul besar
+     "KARTU PESERTA UJIAN", subjudul semester/tahun ajaran, FOTO BULAT, isian
+     "label : nilai" bergaris titik-titik.
+   - Isi kartu TETAP sama: Nama, Jenis Kelamin, Kelas, Akun, Password (sandi tampil).
+   - Barcode QR data siswa di kanan bawah, di dalam kartu.
+   - Isi kartu tidak meluap/bertumpuk (badan vs kaki) dan nilai tidak terpotong elipsis.
+   - Jumlah halaman PDF = jumlah lembar (bukan jumlah kartu).
    Jalankan lewat: bash check_cbt_kartu_ui.sh
    ===================================================================================== */
 const { chromium } = require('playwright');
 
 const BASE = process.env.BASE_URL || 'http://127.0.0.1:8941';
 const MM = 96 / 25.4;                       // 1 mm dalam px CSS
+const A4 = { w: 210, h: 297 };              // mm
 let lulus = 0, gagal = 0;
 const ok = (t) => { lulus++; console.log('  ok   ' + t); };
 const no = (t) => { gagal++; console.log('  GAGAL ' + t); };
@@ -23,14 +29,46 @@ async function masuk(page, user, sandi) {
   await Promise.all([page.waitForNavigation(), page.click('button[type=submit]')]);
 }
 
+/** Geometri seluruh lembar + kartu dalam satuan mm, dihitung pada MEDIA CETAK. */
+async function ukurCetak(page) {
+  return page.evaluate(() => {
+    const MM = 96 / 25.4;
+    return [...document.querySelectorAll('.ku-lembar')].map((l, i) => {
+      const lr = l.getBoundingClientRect();
+      const kartu = [...l.querySelectorAll('.ku-kartu')].map((k) => {
+        const r = k.getBoundingClientRect();
+        const d = k.querySelector('.ku-dalam');
+        const badan = k.querySelector('.ku-badan').getBoundingClientRect();
+        const kaki = k.querySelector('.ku-kaki').getBoundingClientRect();
+        const qr = k.querySelector('.ku-qr-kotak').getBoundingClientRect();
+        const nilai = [...k.querySelectorAll('.ku-isian .ku-nilai')].map((e) => e.scrollWidth - e.clientWidth);
+        return {
+          x: (r.left - lr.left) / MM, y: (r.top - lr.top) / MM,
+          w: r.width / MM, h: r.height / MM,
+          kanan: (r.right - lr.left) / MM, bawah: (r.bottom - lr.top) / MM,
+          luapIsi: d.scrollHeight - d.clientHeight,
+          tumpang: Math.max(0, (badan.bottom - kaki.top) / MM),
+          qrDalam: qr.bottom <= r.bottom + 0.5 && qr.right <= r.right + 0.5,
+          nilaiTerpotong: nilai.filter((v) => v > 1).length,
+        };
+      });
+      return {
+        i: i + 1,
+        w: lr.width / MM, h: lr.height / MM,
+        jumlah: kartu.length,
+        kartu,
+        baris: [...new Set(kartu.map((k) => Math.round(k.y * 10) / 10))].sort((a, b) => a - b),
+      };
+    });
+  });
+}
+
 (async () => {
   const browser = await chromium.launch();
   const ctx = await browser.newContext({ viewport: { width: 1000, height: 900 } });
   const page = await ctx.newPage();
   const galat = [];
   page.on('console', (m) => { if (m.type() === 'error') galat.push(m.text()); });
-  // Tombol penting memakai dialog konfirmasi (data-confirm). Playwright menolak dialog
-  // secara bawaan, jadi harus diterima agar pengiriman formulir benar-benar berjalan.
   const dialogTerima = [];
   page.on('dialog', (d) => { dialogTerima.push(d.message()); d.accept(); });
 
@@ -49,36 +87,148 @@ async function masuk(page, user, sandi) {
   benar('sandi berhasil ditetapkan lewat antarmuka',
     setelah.includes('Sandi yang dapat dibagikan') || setelah.includes('sandi siswa ditetapkan'));
 
-  console.log('== 2. Kartu ujian ==');
+  console.log('== 2. Lembar A4: 8 kartu per halaman ==');
   await page.goto(BASE + '/cetak_kartu_ujian.php');
-  const kartu = await page.$$('.ku-kartu');
-  benar('kartu terbentuk (' + kartu.length + ' kartu)', kartu.length >= 2);
-  const kotak = await kartu[0].boundingBox();
-  dekat('lebar kartu 90 mm', kotak.width, 90 * MM, 3);
-  dekat('tinggi kartu 62 mm', kotak.height, 62 * MM, 3);
+  const semuaKartu = await page.$$('.ku-kartu');
+  benar('kartu terbentuk (' + semuaKartu.length + ' kartu)', semuaKartu.length >= 2);
+  const jumlahLembar = (await page.$$('.ku-lembar')).length;
+  benar('kartu dipecah menjadi lembar A4 (' + jumlahLembar + ' lembar untuk '
+    + semuaKartu.length + ' kartu)', jumlahLembar === Math.ceil(semuaKartu.length / 8));
 
-  // 2 kolom x 4 baris per lembar
-  const posisi = [];
-  for (const k of kartu) { posisi.push(await k.boundingBox()); }
-  const kolomKiri = posisi.filter((p) => Math.abs(p.x - posisi[0].x) < 3).length;
-  benar('kartu tersusun >1 kolom (kiri: ' + kolomKiri + ' baris)', kolomKiri >= 2);
-  const adaKolomKanan = posisi.some((p) => p.x > posisi[0].x + 200);
-  benar('ada kolom kedua di sebelah kanan', adaKolomKanan);
+  const kotak = await semuaKartu[0].boundingBox();
+  dekat('lebar kartu 90 mm', kotak.width / MM, 90, 0.4);
+  dekat('tinggi kartu 62 mm', kotak.height / MM, 62, 0.4);
 
-  const isi = await kartu[0].innerText();
-  for (const label of ['Nama', 'Jenis Kelamin', 'Kelas', 'Akun', 'Password']) {
-    benar('isi kartu memuat label "' + label + '"', isi.includes(label));
-  }
+  await page.emulateMedia({ media: 'print' });
+  const L = await ukurCetak(page);
+  benar('lebar tiap lembar A4 (210 mm)', L.every((l) => Math.abs(l.w - A4.w) < 1));
+  // Di media cetak tinggi lembar OTOMATIS (isi ±273 mm) supaya tetap 1 halaman walau peramban
+  // menambahkan margin cetak sendiri; yang wajib: TIDAK lebih tinggi dari halaman A4.
+  benar('tinggi tiap lembar ≤ halaman A4 (' + L.map((l) => Math.round(l.h)).join(' / ') + ' mm)',
+    L.every((l) => l.h <= A4.h - 5));
+  benar('setiap lembar memuat maksimal 8 kartu (' + L.map((l) => l.jumlah).join(' / ') + ')',
+    L.every((l) => l.jumlah <= 8));
+  benar('semua lembar berisi kartu', L.every((l) => l.jumlah > 0));
+  benar('susunan kartu 2 kolom × 4 baris per lembar',
+    L.every((l) => l.baris.length === Math.ceil(l.jumlah / 2)));
+
+  console.log('== 3. 🚨 Tidak ada kartu yang terpotong / keluar lembar ==');
+  const keluarBawah = L.flatMap((l) => l.kartu.filter((k) => k.bawah > l.h - 0.5));
+  const keluarKanan = L.flatMap((l) => l.kartu.filter((k) => k.kanan > l.w - 0.5));
+  const negatif = L.flatMap((l) => l.kartu.filter((k) => k.x < 0 || k.y < 0));
+  benar('semua kartu berada DI DALAM lembar (tidak terpotong tepi)', keluarBawah.length === 0 && keluarKanan.length === 0 && negatif.length === 0);
+  if (keluarBawah.length) console.log('     kartu melewati bawah: ' + JSON.stringify(keluarBawah.slice(0, 3)));
+  const jarakBawah = L.map((l) => +(l.h - Math.max(...l.kartu.map((k) => k.bawah))).toFixed(1));
+  benar('ada sisa ruang aman di bawah tiap lembar (' + jarakBawah.join(' / ') + ' mm)',
+    jarakBawah.every((v) => v >= 6));
+  const luap = L.flatMap((l) => l.kartu.filter((k) => k.luapIsi > 1));
+  benar('isi kartu tidak meluap keluar kotaknya', luap.length === 0);
+  const tumpang = L.flatMap((l) => l.kartu.filter((k) => k.tumpang > 0.05));
+  benar('isian tidak bertumpuk dengan kaki kartu / barcode', tumpang.length === 0);
+  const nilaiPotong = L.flatMap((l) => l.kartu.filter((k) => k.nilaiTerpotong > 0));
+  benar('nilai isian tidak terpotong (…)', nilaiPotong.length === 0);
+
+  console.log('== 4. Kepala kartu: logo, nama lembaga, judul, subjudul ==');
+  await page.emulateMedia({ media: 'screen' });
+  const kepala = await semuaKartu[0].innerText();
+  benar('kepala kartu memuat nama lembaga', /MA Uji CBT/i.test(kepala));
+  benar('judul "KARTU PESERTA UJIAN" tampil', kepala.includes('KARTU PESERTA UJIAN'));
+  benar('subjudul semester & tahun ajaran tampil',
+    kepala.includes('Semester Ganjil Tahun Ajaran 2025/2026'));
+  benar('logo lembaga tercetak pada kartu', (await page.$$('.ku-logo')).length === semuaKartu.length);
+  const logoTerlihat = await page.evaluate(() => {
+    const i = document.querySelector('.ku-logo');
+    return !!i && i.complete && i.naturalWidth > 0;
+  });
+  benar('berkas logo benar-benar termuat', logoTerlihat);
+
+  console.log('== 5. Desain baru: pita navy + gelombang, foto bulat, isian titik-titik ==');
+  benar('setiap kartu punya pita navy atas', (await page.$$('.ku-gel-atas')).length === semuaKartu.length);
+  benar('setiap kartu punya gelombang bawah', (await page.$$('.ku-gel-bawah')).length === semuaKartu.length);
+  const warnaNavy = await page.evaluate(() => {
+    const p = document.querySelector('.ku-gel-atas path');
+    return p ? p.getAttribute('fill') : '';
+  });
+  benar('pita memakai warna navy #16265c (' + warnaNavy + ')', warnaNavy.toLowerCase() === '#16265c');
+  const warnaGel = await page.evaluate(() => {
+    const p = [...document.querySelectorAll('.ku-gel-atas path')].map((e) => e.getAttribute('fill').toLowerCase());
+    return [...new Set(p)].filter((c) => c !== '#16265c');
+  });
+  benar('gelombang memakai biru muda (' + warnaGel.join(', ') + ')',
+    warnaGel.some((c) => c === '#a9c6e8' || c === '#cfe0f3'));
+  const warnaGelBawah = await page.evaluate(() =>
+    [...new Set([...document.querySelectorAll('.ku-gel-bawah path')].map((e) => e.getAttribute('fill').toLowerCase()))]);
+  benar('gelombang bawah biru navy + biru muda', warnaGelBawah.length >= 2);
+
+  const ukuranFoto = await page.evaluate(() => {
+    const f = document.querySelector('.ku-foto');
+    const cs = getComputedStyle(f);
+    const b = f.getBoundingClientRect();
+    return { w: b.width, h: b.height, radius: parseFloat(cs.borderTopLeftRadius) };
+  });
+  dekat('foto berukuran 20 mm', ukuranFoto.w / MM, 20, 1);
+  benar('foto berbentuk BULAT (radius ' + Math.round(ukuranFoto.radius) + 'px ≥ setengah lebar)',
+    ukuranFoto.radius >= ukuranFoto.w / 2 - 1);
+  benar('setiap kartu punya foto bulat', (await page.$$('.ku-foto')).length === semuaKartu.length);
+  const adaFotoImg = await page.evaluate(() => {
+    const i = [...document.querySelectorAll('.ku-foto img')];
+    return i.filter((e) => e.complete && e.naturalWidth > 0).length;
+  });
+  benar('foto siswa tercetak bila tersedia (' + adaFotoImg + ' kartu)', adaFotoImg >= 1);
+  const awal = await page.$$eval('.ku-foto-awal', (n) => n.map((e) => e.textContent.trim()));
+  benar('kartu tanpa foto memakai huruf awal nama (' + (awal[0] || '-') + ')',
+    awal.length >= 1 && /^[A-Z]{1,2}$/.test(awal[0] || ''));
+
+  const label = await page.$$eval('.ku-lembar:first-child .ku-kartu:first-child .ku-isian .ku-l',
+    (n) => n.map((e) => e.textContent.trim()));
+  const urut = ['Nama', 'Jenis Kelamin', 'Kelas', 'Akun', 'Password'];
+  benar('lima isian per kartu (' + label.join(' · ') + ')', label.length === 5);
+  benar('urutan isi tetap: ' + urut.join(' · '), urut.every((v, i) => label[i] === v));
+  const gayaNilai = await page.$$eval('.ku-isian .ku-nilai', (n) => n.slice(0, 3).map((e) => {
+    const cs = getComputedStyle(e);
+    return { gaya: cs.borderBottomStyle, lebar: cs.borderBottomWidth };
+  }));
+  benar('nilai isian bergaris titik-titik (dotted)',
+    gayaNilai.every((g) => g.gaya === 'dotted' && parseFloat(g.lebar) > 0));
+
   const sandiTampil = await page.$$eval('.ku-sandi', (n) => n.map((e) => e.textContent.trim()));
   benar('sandi benar-benar tercetak pada kartu (' + (sandiTampil[0] || 'kosong') + ')',
     sandiTampil.length > 0 && /^[A-Za-z0-9]{6,}$/.test(sandiTampil[0] || ''));
   benar('tidak ada kartu bertuliskan "belum disiapkan"',
     !(await page.content()).includes('belum disiapkan'));
 
-  const luapan = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-  benar('tanpa luapan mendatar (1000px)', luapan <= 1);
+  console.log('== 6. Barcode QR data siswa ==');
+  benar('setiap kartu punya barcode QR', (await page.$$('.ku-qr-kotak svg')).length === semuaKartu.length);
+  const ukuranQr = await page.$eval('.ku-qr-kotak', (e) => {
+    const s = e.querySelector('svg');
+    return { kotak: e.getBoundingClientRect().width, svg: s.getBoundingClientRect().width,
+      viewBox: s.getAttribute('viewBox') };
+  });
+  dekat('kotak barcode QR 13 mm', ukuranQr.kotak / MM, 13, 1);
+  benar('kode QR sendiri ≥ 11 mm (' + (ukuranQr.svg / MM).toFixed(1) + ' mm)',
+    ukuranQr.svg / MM >= 11);
+  benar('barcode QR berisi matriks modul (viewBox ' + ukuranQr.viewBox + ')',
+    /^0 0 \d+ \d+$/.test(ukuranQr.viewBox || ''));
+  benar('barcode QR berada di dalam kartu pada media cetak',
+    L.flatMap((l) => l.kartu).every((k) => k.qrDalam));
+  // Catatan kaki menumpang di atas gelombang navy → WAJIB berlatar putih agar tetap terbaca.
+  const latarCatatan = await page.$eval('.ku-catatan', (e) => {
+    const cs = getComputedStyle(e);
+    return { warna: cs.backgroundColor, border: cs.borderTopWidth };
+  });
+  benar('catatan kaki berlatar putih agar terbaca di atas gelombang (' + latarCatatan.warna + ')',
+    !/rgba\(0, 0, 0, 0\)|transparent/.test(latarCatatan.warna));
 
-  console.log('== 3. Cetak Data Siswa: kolom Password ==');
+  console.log('== 7. Tanpa luapan mendatar ==');
+  for (const lebar of [1440, 1000, 390]) {
+    await page.setViewportSize({ width: lebar, height: 900 });
+    const luapan = await page.evaluate(() =>
+      document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    benar('tanpa luapan mendatar (' + lebar + 'px)', luapan <= 1);
+  }
+  await page.setViewportSize({ width: 1000, height: 900 });
+
+  console.log('== 8. Cetak Data Siswa: kolom Password ==');
   await page.goto(BASE + '/cetak_siswa.php');
   const judul = await page.$$eval('table.sheet-tbl thead th', (n) => n.map((e) => e.textContent.trim()));
   const iAkun = judul.indexOf('Akun');
@@ -89,20 +239,20 @@ async function masuk(page, user, sandi) {
     n.map((e) => e.textContent.trim()).filter((t) => /^[A-Za-z0-9]{8}$/.test(t)));
   benar('sandi tampil pada kolom Password (' + (sandiSel[0] || 'kosong') + ')', sandiSel.length > 0);
 
-  console.log('== 4. Jumlah halaman PDF ==');
-  const tinggiLembar = 62 * MM * 4 + 3 * 4 + 2 * 8 * MM;  // 4 baris + gap + padding
-  const ukuran = page.viewportSize();
+  console.log('== 9. Jumlah halaman PDF = jumlah lembar ==');
+  await page.goto(BASE + '/cetak_kartu_ujian.php');
+  // ⚠️ WAJIB media cetak: bila emulasi masih 'screen', bilah alat & kotak keterangan ikut
+  // tercetak sehingga PDF kelebihan halaman (bukan karena kartunya terpotong).
+  await page.emulateMedia({ media: 'print' });
   await page.pdf({ path: '/tmp/cbt_kartu_uji.pdf', preferCSSPageSize: true, printBackground: true });
-  const { execSync } = require('child_process');
   let halaman = 0;
   try {
     const pdf = require('fs').readFileSync('/tmp/cbt_kartu_uji.pdf');
     const m = pdf.toString('latin1').match(/\/Type\s*\/Pages[\s\S]{0,200}?\/Count\s+(\d+)/);
     halaman = m ? parseInt(m[1], 10) : 0;
   } catch (e) { halaman = 0; }
-  benar('jumlah halaman PDF terhitung (' + halaman + ')', halaman >= 1);
-  benar('jumlah halaman sesuai jumlah kartu (maks 8 per lembar)',
-    halaman === Math.ceil(kartu.length / 8) || halaman === 0);
+  benar('jumlah halaman PDF (' + halaman + ') sama dengan jumlah lembar (' + jumlahLembar + ')',
+    halaman === jumlahLembar);
 
   benar('dialog konfirmasi muncul saat menetapkan sandi', dialogTerima.length > 0);
   benar('tanpa galat konsol', galat.length === 0);

@@ -135,7 +135,7 @@ echo "== B. CETAK KARTU UJIAN =="
 H=$(curl -s -b "$OP" -o /tmp/cbt_ku_kartu.html -w '%{http_code}' "$BASE/cetak_kartu_ujian.php")
 cek "halaman kartu ujian (200)" "$H" "200"
 KARTU=$(cat /tmp/cbt_ku_kartu.html)
-for isi in "KARTU UJIAN" "Jenis Kelamin" "Kelas" "Akun" "Password"; do
+for isi in "KARTU PESERTA UJIAN" "Jenis Kelamin" "Kelas" "Akun" "Password"; do
   cari "$KARTU" "$isi" "kartu ujian memuat isi: $isi"
 done
 cari "$KARTU" "ku-sheet" "kartu disusun dalam kisi (grid) lembar A4"
@@ -149,6 +149,74 @@ KELAS=$(sql "SELECT id FROM kelas ORDER BY id LIMIT 1")
 H=$(curl -s -b "$OP" "$BASE/cetak_kartu_ujian.php?kelas=$KELAS")
 JML2=$(printf '%s' "$H" | grep -o 'class="ku-kartu"' | wc -l)
 if [ "$JML2" -le "$JML_KARTU" ]; then ok "saringan kelas mempersempit kartu ($JML2 dari $JML_KARTU)"; else no "saringan kelas tidak bekerja"; fi
+
+echo "== B2. SATU LEMBAR A4 = 8 KARTU, TIDAK ADA YANG TERPOTONG (v1.29.0) =="
+# Permintaan pemilik: *"Pastikan ketika dicetak 1 kertas A4 muat 8 kartu dan tidak ada yang
+# terpotong"*. Dulu SEMUA kartu ada dalam SATU wadah sehingga baris ke-5 terbelah batas halaman.
+# Sekarang kartu dipecah per 8 menjadi lembar A4 TETAP (`.ku-lembar` 210 x 296 mm +
+# `page-break-after`), jadi batas halaman selalu jatuh di antara dua lembar.
+APPK="${KERJA:-$DIR}"
+JML_LEMBAR=$(printf '%s' "$KARTU" | grep -o 'class="ku-lembar"' | wc -l)
+LEMBAR_HARAP=$(( (JML_KARTU + 7) / 8 ))
+cek "kartu dipecah per 8 menjadi lembar A4" "$JML_LEMBAR" "$LEMBAR_HARAP"
+cari "$KARTU" "height:296mm" "tinggi lembar A4 tetap (296 mm)"
+cari "$KARTU" "page-break-after:always" "batas halaman dipaksa di antara lembar"
+cari "$KARTU" "grid-template-rows:repeat(4,62mm)" "susunan 4 baris x 62 mm per lembar"
+cari "$KARTU" "grid-template-columns:repeat(2,90mm)" "susunan 2 kolom x 90 mm per lembar"
+# tiap lembar memuat MAKSIMAL 8 kartu (dihitung per <section>)
+MAKS=$(printf '%s' "$KARTU" | tr -d '\n' | sed 's/<section class="ku-lembar"/\n&/g' \
+  | awk '/<section class="ku-lembar"/{n=gsub(/class="ku-kartu"/,"&"); if(n>m) m=n} END{print m+0}')
+if [ "$MAKS" -le 8 ] && [ "$MAKS" -ge 2 ]; then ok "kartu terbanyak dalam satu lembar: $MAKS (maks 8)"; else no "satu lembar memuat $MAKS kartu (harus <= 8)"; fi
+cari "$KARTU" "<b>$JML_LEMBAR lembar A4</b>" "keterangan menyebut jumlah lembar A4"
+
+echo "== B3. DESAIN BARU v1.29.0 (pita navy + gelombang, foto bulat, isian titik-titik) =="
+# Permintaan pemilik: *"Ganti desain kartu seperti contoh yang saya upload (isi tetap sama hanya
+# desainnya yang diganti)"* — contohnya: pita biru navy + gelombang biru muda di tepi atas/bawah,
+# logo + nama lembaga, judul besar "KARTU PESERTA UJIAN", subjudul semester/tahun ajaran,
+# FOTO BULAT, dan isian "label : nilai" bergaris titik-titik.
+for bagian in "ku-gel ku-gel-atas" "ku-gel ku-gel-bawah" "ku-judul-kartu" "ku-foto" "ku-isian" "ku-qr-kotak"; do
+  cari "$KARTU" "$bagian" "desain kartu memuat bagian: $bagian"
+done
+tidakk "$KARTU" "ku-hias" "ornamen desain lama (hijau-emas) sudah tidak dipakai"
+tidakk "$KARTU" "class=\"ku-pil\"" "isian berbentuk pil desain lama sudah tidak dipakai"
+cari "$KARTU" 'fill="#16265c"' "pita kartu memakai warna navy #16265c"
+cari "$KARTU" 'fill="#a9c6e8"' "gelombang memakai biru muda #a9c6e8"
+cari "$KARTU" "border-radius:50%" "foto kartu berbentuk bulat"
+cari "$KARTU" "border-bottom:.25mm dotted" "nilai isian bergaris titik-titik"
+cari "$KARTU" "Semester Ganjil Tahun Ajaran 2025/2026" "kepala kartu memuat semester & tahun ajaran"
+cek "lima isian per kartu" "$(printf '%s' "$KARTU" | grep -o 'class=\"ku-isian\"' | wc -l)" "$((JML_KARTU * 5))"
+cek "setiap kartu punya kotak foto" "$(printf '%s' "$KARTU" | grep -o 'class=\"ku-foto\"' | wc -l)" "$JML_KARTU"
+# siswa tanpa foto → huruf awal nama; siswa berfoto → <img> di kotak foto
+AWAL=$(printf '%s' "$KARTU" | grep -o 'class="ku-foto-awal">[A-Za-z]*<' | head -1 | sed 's/.*>//;s/<//')
+if [ -n "$AWAL" ]; then ok "kartu siswa tanpa foto memakai huruf awal nama ($AWAL)"; else no "huruf awal nama tidak tercetak"; fi
+
+# ---- BARCODE QR: satu kode per kartu, isinya DATA SISWA (nama, kelas, NIS) ----
+cek "setiap kartu punya barcode QR" "$(printf '%s' "$KARTU" | grep -o 'class="ku-qr"' | wc -l)" "$JML_KARTU"
+CBT_DB_FILE="$DB" APPK="$APPK" php -d extension=pdo -d extension=pdo_sqlite > /tmp/cbt_ku_qr.txt <<'PHP'
+<?php
+require getenv('APPK') . '/inc/init.php';
+require getenv('APPK') . '/inc/qr.php';
+$r = one("SELECT sw.*, k.nama AS kelas FROM siswa sw LEFT JOIN kelas k ON k.id = sw.kelas_id
+          WHERE sw.sekolah_id = 1 AND sw.aktif = 1 AND sw.status = 'aktif'
+          ORDER BY k.urutan, k.nama, sw.nama LIMIT 1");
+$teks = "Nama: " . $r['nama'] . "\nKelas: " . ((string) ($r['kelas'] ?: '-'))
+      . "\nNIS: " . ((string) ($r['nis'] ?: ($r['nisn'] ?: '-')));
+$m = qr_matriks($teks);
+echo "TEKS:" . str_replace("\n", " | ", $teks) . "\n";
+echo "VIEWBOX:" . (count($m) + 8) . "\n";
+echo "PATH:" . qr_svg($teks, 'ku-qr', 'x', 4) . "\n";
+PHP
+QR_TEKS=$(grep '^TEKS:' /tmp/cbt_ku_qr.txt | sed 's/^TEKS://')
+QR_VB=$(grep '^VIEWBOX:' /tmp/cbt_ku_qr.txt | sed 's/^VIEWBOX://')
+QR_HARAP=$(grep '^PATH:' /tmp/cbt_ku_qr.txt | sed 's/^PATH://' | grep -o 'd="[^"]*"' | head -1)
+if [ -n "$QR_HARAP" ]; then ok "matriks QR dapat dihitung dari data siswa"; else no "matriks QR tidak dapat dihitung"; fi
+cari "$KARTU" "$QR_HARAP" "barcode QR pada kartu berisi DATA SISWA yang benar"
+cari "$QR_TEKS" "Nama:" "isi QR memakai label Nama"
+cari "$QR_TEKS" "Kelas:" "isi QR memakai label Kelas"
+cari "$QR_TEKS" "NIS:" "isi QR memakai label NIS"
+cari "$KARTU" "viewBox=\"0 0 $QR_VB $QR_VB\"" "kode QR memakai zona tenang 4 modul (siap dipindai kamera)"
+tidakk "$QR_TEKS" "assword" "isi QR TIDAK memuat kata sandi"
+tidakk "$QR_TEKS" "http" "isi QR bukan tautan/alamat"
 echo "== C. CETAK DATA SISWA + kolom Password =="
 H=$(curl -s -b "$OP" -o /tmp/cbt_ku_ds.html -w '%{http_code}' "$BASE/cetak_siswa.php")
 cek "halaman cetak data siswa (200)" "$H" "200"

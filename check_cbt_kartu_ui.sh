@@ -38,7 +38,7 @@ for ($i = 1; $i <= 10; $i++) {
 echo "siswa uji siap\n";' >/dev/null
 
 # logo sekolah supaya kepala kartu diuji bersama logo
-python3 - "$KERJA/assets/logo-uji.png" <<'PY'
+python3 - "$KERJA/assets/logo-uji.png" "$KERJA/assets/foto-uji.png" <<'PY'
 import struct, sys, zlib
 def png(w, h):
     def chunk(t, d):
@@ -47,10 +47,14 @@ def png(w, h):
     return (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0))
             + chunk(b'IDAT', zlib.compress(isi)) + chunk(b'IEND', b''))
 open(sys.argv[1], 'wb').write(png(120, 120))
+open(sys.argv[2], 'wb').write(png(90, 120))   # foto siswa (3:4) untuk menguji kotak foto
 PY
 CBT_DB_FILE="$KERJA/data/cbt.sqlite" php -d extension=pdo -d extension=pdo_sqlite -r '
 require "'"$KERJA"'/inc/init.php";
-q("UPDATE sekolah SET logo = ? WHERE id = 1", ["assets/logo-uji.png"]);'
+q("UPDATE sekolah SET logo = ? WHERE id = 1", ["assets/logo-uji.png"]);
+// Satu siswa diberi FOTO (yang lain tidak) → kotak foto diuji pada dua keadaan sekaligus:
+// foto tercetak bila ada, dan huruf awal nama bila foto kosong (v1.28.0).
+q("UPDATE siswa SET foto = ? WHERE sekolah_id = 1 AND nis = ?", ["assets/foto-uji.png", "UI0001"]);'
 
 php -d extension=pdo -d extension=pdo_sqlite -S "127.0.0.1:$PORT" -t "$KERJA" > /tmp/cbt_kartu_ui.log 2>&1 &
 SRV=$!
@@ -59,5 +63,16 @@ for i in $(seq 1 25); do curl -s -o /dev/null "$BASE/login.php" && break; sleep 
 
 gagal=0
 BASE_URL="$BASE" node "$DIR/check_cbt_kartu_ui.js" || gagal=1
+
+# ---------------------------------------------------------------------------------------
+# 🚨 PEMERIKSAAN HASIL CETAK NYATA (v1.29.0): tidak boleh ada kartu yang terpotong.
+# PDF dari halaman kartu dirender per halaman lalu tepinya diperiksa (harus putih).
+# Bila ada kartu terbelah batas halaman, isinya (pita navy/barcode/tulisan) menyentuh tepi.
+# ---------------------------------------------------------------------------------------
+if command -v pdftoppm >/dev/null 2>&1; then
+  rm -f /tmp/cbt_ku_hal-*.png
+  pdftoppm -r 100 -png /tmp/cbt_kartu_uji.pdf /tmp/cbt_ku_hal >/dev/null 2>&1 || true
+  python3 "$DIR/cek_kartu_tepi_halaman.py" /tmp/cbt_ku_hal-*.png || gagal=1
+fi
 grep -iE 'PHP (Warning|Notice|Fatal)|Uncaught' /tmp/cbt_kartu_ui.log | head -5 || true
 exit "$gagal"

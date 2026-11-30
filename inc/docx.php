@@ -115,13 +115,53 @@ function docx_esc(string $s): string
     return htmlspecialchars($s, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 }
 
+// =====================================================================================
+// HURUF & UKURAN BAWAAN DOKUMEN
+//
+// Permintaan pemilik (v1.30.0, contoh dokumen diunggah): *"buat hasil unduh word dan dokumen
+// cetak seperti contoh (Jenis huruf times new roman, ukuran 12) termasuk format numbering yang
+// rapi"*. Karena itu SELURUH teks dokumen memakai Times New Roman: badan 12 pt, baris keterangan
+// kecil 10 pt. Ukuran ditulis dalam SETENGAH POIN (w:sz 24 = 12 pt).
+// =====================================================================================
+
+/** Tetapkan huruf & ukuran bawaan dokumen (pt). */
+function docx_font_set(string $nama = 'Times New Roman', int $pt = 12, int $ptKecil = 10): void
+{
+    $GLOBALS['__docx_font'] = ['nama' => $nama, 'pt' => max(6, $pt), 'kecil' => max(6, $ptKecil)];
+}
+
+/** Huruf & ukuran bawaan dokumen saat ini. */
+function docx_font(): array
+{
+    $f = $GLOBALS['__docx_font'] ?? null;
+    if (!is_array($f) || trim((string) ($f['nama'] ?? '')) === '') {
+        $f = ['nama' => 'Times New Roman', 'pt' => 12, 'kecil' => 10];
+    }
+    return $f;
+}
+
+/**
+ * Properti huruf (w:rPr) satu bagian teks. Urutan anak WAJIB sesuai skema OOXML:
+ * rFonts → b → i → sz → szCs (urutan lain ditolak sebagian pembaca Word).
+ */
+function docx_rpr(bool $tebal = false, bool $miring = false, bool $kecil = false): string
+{
+    $f = docx_font();
+    $sz = (string) (2 * (int) ($kecil ? $f['kecil'] : $f['pt']));
+    $nama = docx_esc((string) $f['nama']);
+    return '<w:rPr><w:rFonts w:ascii="' . $nama . '" w:hAnsi="' . $nama . '" w:cs="' . $nama . '"'
+        . ' w:eastAsia="' . $nama . '"/>'
+        . ($tebal ? '<w:b/>' : '') . ($miring ? '<w:i/>' : '')
+        . '<w:sz w:val="' . $sz . '"/><w:szCs w:val="' . $sz . '"/></w:rPr>';
+}
+
 /** Satu sel tabel Word (teks boleh memuat baris baru). */
 function docx_sel(string $teks, bool $tebal = false): string
 {
     $par = '';
     foreach (explode("\n", $teks) as $baris) {
         $par .= '<w:p><w:pPr><w:spacing w:after="0"/></w:pPr><w:r>'
-            . ($tebal ? '<w:rPr><w:b/></w:rPr>' : '')
+            . docx_rpr($tebal)
             . '<w:t xml:space="preserve">' . docx_esc($baris) . '</w:t></w:r></w:p>';
     }
     return '<w:tc><w:tcPr><w:tcMar><w:bottom w:w="40" w:type="dxa"/><w:top w:w="40" w:type="dxa"/>'
@@ -290,27 +330,44 @@ function docx_baca_paragraf(string $bytes): array
 // PEMBUAT DOKUMEN UMUM (paragraf + gambar + tabel) — dipakai menu BANK SOAL
 // =====================================================================================
 
-/** Paragraf Word. $opsi: tebal, miring, tengah, kecil, jarak (spacing after, dxa), indent (dxa). */
+/** Nomor daftar (w:numId) untuk penomoran soal otomatis. */
+define('DOCX_NUM_SOAL', 1);
+
+/** Paragraf Word.
+ * $opsi: tebal, miring, tengah, kecil, jarak (spacing after, dxa), indent (dxa),
+ *        gantung (hanging indent, dxa), nomor (true = pakai penomoran otomatis Word),
+ *        jaga (true = keepNext, jangan terpisah dari paragraf berikutnya).
+ */
 function docx_par(string $teks, array $opsi = []): string
 {
     $tebal = !empty($opsi['tebal']);
     $miring = !empty($opsi['miring']);
     $tengah = !empty($opsi['tengah']);
-    $ukuran = !empty($opsi['kecil']) ? '18' : '22'; // setengah poin (22 = 11pt)
+    $kecil = !empty($opsi['kecil']);
+
+    // Urutan anak w:pPr WAJIB sesuai skema OOXML:
+    // keepNext → numPr → spacing → ind → jc.
     $pr = '<w:pPr>';
-    if ($tengah) {
-        $pr .= '<w:jc w:val="center"/>';
+    if (!empty($opsi['jaga'])) {
+        $pr .= '<w:keepNext/>';
     }
-    $ind = (int) ($opsi['indent'] ?? 0);
-    if ($ind > 0) {
-        $pr .= '<w:ind w:left="' . $ind . '"/>';
+    if (!empty($opsi['nomor'])) {
+        $pr .= '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="' . DOCX_NUM_SOAL . '"/></w:numPr>';
     }
     $jarak = (int) ($opsi['jarak'] ?? 60);
     $pr .= '<w:spacing w:before="0" w:after="' . $jarak . '" w:line="240" w:lineRule="auto"/>';
+    $ind = (int) ($opsi['indent'] ?? 0);
+    $gantung = (int) ($opsi['gantung'] ?? 0);
+    if ($ind > 0 || $gantung > 0) {
+        $pr .= '<w:ind w:left="' . max(0, $ind) . '"'
+            . ($gantung > 0 ? ' w:hanging="' . $gantung . '"' : '') . '/>';
+    }
+    if ($tengah) {
+        $pr .= '<w:jc w:val="center"/>';
+    }
     $pr .= '</w:pPr>';
 
-    $rpr = '<w:rPr><w:sz w:val="' . $ukuran . '"/>'
-        . ($tebal ? '<w:b/>' : '') . ($miring ? '<w:i/>' : '') . '</w:rPr>';
+    $rpr = docx_rpr($tebal, $miring, $kecil);
 
     $isi = '';
     foreach (explode("\n", $teks) as $i => $baris) {
@@ -339,7 +396,7 @@ function docx_par_gambar(string $bytes, string $ext, float $lebarCm = 11.0): arr
     // 1 cm = 360000 EMU
     $cx = (int) round($lebarCm * 360000);
     $cy = (int) round($cx * $h / $w);
-    $xml = '<w:p><w:pPr><w:spacing w:after="80"/></w:pPr><w:r><w:drawing>'
+    $xml = '<w:p><w:pPr><w:spacing w:after="80"/><w:jc w:val="center"/></w:pPr><w:r><w:drawing>'
         . '<wp:inline distT="0" distB="0" distL="0" distR="0" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing">'
         . '<wp:extent cx="' . $cx . '" cy="' . $cy . '"/>'
         . '<wp:docPr id="' . random_int(1000, 999999) . '" name="Gambar"/>'
@@ -356,9 +413,38 @@ function docx_par_gambar(string $bytes, string $ext, float $lebarCm = 11.0): arr
 }
 
 /**
+ * Bagian `word/numbering.xml`: SATU daftar bernomor desimal (1. 2. 3. …) untuk nomor soal.
+ *
+ * Nomor soal pada dokumen ditulis Word sendiri (w:numPr pada paragraf soal), jadi bila guru
+ * menyisipkan/menghapus soal di Word, seluruh nomor menyesuaikan otomatis — ini permintaan
+ * pemilik v1.30.0 ("Nomor otomatis Word").
+ */
+function docx_numbering_xml(): string
+{
+    $f = docx_font();
+    $nama = docx_esc((string) $f['nama']);
+    $sz = (string) (2 * (int) $f['pt']);
+    $rpr = '<w:rPr><w:rFonts w:ascii="' . $nama . '" w:hAnsi="' . $nama . '" w:cs="' . $nama . '"/>'
+        . '<w:sz w:val="' . $sz . '"/><w:szCs w:val="' . $sz . '"/></w:rPr>';
+    return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        . '<w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+        . '<w:abstractNum w:abstractNumId="0"><w:nsid w:val="2C7A1B04"/>'
+        . '<w:multiLevelType w:val="singleLevel"/>'
+        . '<w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/>'
+        . '<w:lvlText w:val="%1."/><w:lvlJc w:val="left"/>'
+        . '<w:pPr><w:ind w:left="425" w:hanging="425"/></w:pPr>' . $rpr . '</w:lvl>'
+        . '</w:abstractNum>'
+        . '<w:num w:numId="' . DOCX_NUM_SOAL . '"><w:abstractNumId w:val="0"/></w:num>'
+        . '</w:numbering>';
+}
+
+/**
  * Bangun dokumen dari daftar blok.
  *   ['teks' => '...', 'tebal' => bool, 'miring' => bool, 'tengah' => bool, 'kecil' => bool,
- *    'indent' => int, 'jarak' => int, 'gambar' => [bytes, ext, lebarCm], 'tabel' => [kolom, baris]]
+ *    'indent' => int, 'gantung' => int, 'jarak' => int, 'nomor' => bool, 'jaga' => bool,
+ *    'gambar' => [bytes, ext, lebarCm], 'tabel' => [kolom, baris]]
+ *
+ * Semua teks memakai huruf & ukuran dari docx_font() (bawaan: Times New Roman 12 pt).
  */
 function docx_bangun(array $blok, string $judul = ''): string
 {
@@ -366,8 +452,12 @@ function docx_bangun(array $blok, string $judul = ''): string
     $media = [];   // nama berkas => isi
     $relasi = [];  // rid => [nama, ext]
     $rid = 100;
+    $adaNomor = false;
 
     foreach ($blok as $b) {
+        if (!empty($b['nomor'])) {
+            $adaNomor = true;
+        }
         if (isset($b['tabel']) && is_array($b['tabel'])) {
             $kolom = $b['tabel'][0] ?? [];
             $baris = $b['tabel'][1] ?? [];
@@ -402,10 +492,12 @@ function docx_bangun(array $blok, string $judul = ''): string
         $isi .= docx_par((string) ($b['teks'] ?? ''), $b);
     }
 
+    // A4 potrait dengan margin 2 cm (1134 dxa) — nyaman untuk naskah Times New Roman 12 pt.
     $dokumen = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
         . '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
         . '<w:body>' . $isi . '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/>'
-        . '<w:pgMar w:top="720" w:right="720" w:bottom="720" w:left="720"/></w:sectPr></w:body></w:document>';
+        . '<w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134"'
+        . ' w:header="720" w:footer="720" w:gutter="0"/></w:sectPr></w:body></w:document>';
 
     $tipeGambar = '';
     $extDipakai = array_unique(array_map(function ($n) {
@@ -423,6 +515,7 @@ function docx_bangun(array $blok, string $judul = ''): string
         . '<Default Extension="docx" ContentType="application/octet-stream"/>'
         . $tipeGambar
         . '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'
+        . ($adaNomor ? '<Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/>' : '')
         . '</Types>';
     $rels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
         . '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
@@ -431,6 +524,12 @@ function docx_bangun(array $blok, string $judul = ''): string
 
     $docRels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
         . '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">';
+    if ($adaNomor) {
+        // rId1 pada bagian ini bebas: relasi gambar memakai rId100 ke atas.
+        $docRels .= '<Relationship Id="rId1" '
+            . 'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" '
+            . 'Target="numbering.xml"/>';
+    }
     foreach ($relasi as $ridNomor => $nama) {
         $docRels .= '<Relationship Id="rId' . $ridNomor . '" '
             . 'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" '
@@ -443,8 +542,13 @@ function docx_bangun(array $blok, string $judul = ''): string
         '_rels/.rels' => $rels,
         'word/document.xml' => $dokumen,
     ];
-    if ($relasi) {
+    if ($adaNomor || $relasi) {
         $entri['word/_rels/document.xml.rels'] = $docRels;
+    }
+    if ($adaNomor) {
+        $entri['word/numbering.xml'] = docx_numbering_xml();
+    }
+    if ($relasi) {
         foreach ($media as $nama => $bytes) {
             $entri['word/media/' . $nama] = $bytes;
         }
