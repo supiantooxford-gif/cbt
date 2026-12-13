@@ -35,7 +35,7 @@ if (!$sesi) {
     balas(['ok' => false, 'pesan' => 'Sesi ujian tidak ditemukan.']);
 }
 if ($sesi['status'] !== 'mengerjakan') {
-    balas(['ok' => false, 'pesan' => 'Ujian sudah dikumpulkan.', 'lanjut' => 'selesai.php?sesi=' . $sesiId]);
+    balas(['ok' => false, 'pesan' => 'Ujian sudah dikumpulkan.', 'lanjut' => tautan_rapi('selesai.php?sesi=' . $sesiId)]);
 }
 
 $uj = one('SELECT * FROM ujian WHERE id = ?', [(int) $sesi['ujian_id']]);
@@ -51,7 +51,7 @@ if ($uj) {
     if (time() >= $berakhir) {
         q('UPDATE sesi_ujian SET status = ?, selesai = ? WHERE id = ?', ['selesai', date('Y-m-d H:i:s'), $sesiId]);
         sesi_hitung($sesiId);
-        balas(['ok' => false, 'pesan' => 'Waktu ujian sudah habis.', 'lanjut' => 'selesai.php?sesi=' . $sesiId]);
+        balas(['ok' => false, 'pesan' => 'Waktu ujian sudah habis.', 'lanjut' => tautan_rapi('selesai.php?sesi=' . $sesiId)]);
     }
 }
 

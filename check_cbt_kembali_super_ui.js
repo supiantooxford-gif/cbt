@@ -51,7 +51,7 @@ async function masuk(page, user, sandi) {
   benar('tombol "Masuk" sekolah tersedia pada halaman utama', (await masukPertama.count()) === 1);
   await Promise.all([page.waitForNavigation(), masukPertama.click()]);
   await page.waitForTimeout(300);
-  benar('dashboard sekolah (dalam konteks) terbuka', page.url().includes('index.php'));
+  benar('dashboard sekolah (dalam konteks) terbuka', page.url().replace(/[?#].*$/, '').endsWith('/'));
 
   const btnTop = page.locator('.topbar .btn-kembali-top');
   cek('tombol kembali pada bilah atas tampil tepat satu', await btnTop.count(), 1);

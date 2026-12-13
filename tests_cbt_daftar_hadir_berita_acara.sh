@@ -90,7 +90,7 @@ if (!val('SELECT id FROM ujian WHERE sekolah_id = ?', [$sid2])) {
 echo "bahan uji siap: ujian=$ujianId sekolah_lain=$sid2\n";
 PHP
   CBT_DB_FILE="$KERJA/data/cbt.sqlite" php -d extension=pdo -d extension=pdo_sqlite "$KERJA/_siap_dh.php"
-  php -d extension=pdo -d extension=pdo_sqlite -S "127.0.0.1:$PORT" -t "$KERJA" > "/tmp/cbt_dh_srv_$$.log" 2>&1 &
+  php -d extension=pdo -d extension=pdo_sqlite -S "127.0.0.1:$PORT" -t "$KERJA" "$DIR/../cbt_router.php" > "/tmp/cbt_dh_srv_$$.log" 2>&1 &
   SRV_PID=$!
   for _i in $(seq 1 25); do curl -s -o /dev/null "$BASE/login.php" && break; sleep 0.4; done
   DB="$KERJA/data/cbt.sqlite"
@@ -237,8 +237,8 @@ H=$(curl -s -b "$OP" -o /dev/null -w '%{http_code}' "$BASE/cetak_daftar_hadir.ph
 cek "id ujian tidak ada ditolak (302)" "$H" "302"
 
 JT=$(curl -s -b "$OP" "$BASE/jadwal_token.php")
-cari "$JT" "cetak_daftar_hadir.php?id=$UJ" "tombol Daftar Hadir pada halaman Jadwal & Token"
-cari "$JT" "cetak_berita_acara.php?id=$UJ" "tombol Berita Acara pada halaman Jadwal & Token"
+cari "$JT" "cetak_daftar_hadir?id=$UJ" "tombol Daftar Hadir pada halaman Jadwal & Token"
+cari "$JT" "cetak_berita_acara?id=$UJ" "tombol Berita Acara pada halaman Jadwal & Token"
 cari "$JT" ">Daftar Hadir<" "label tombol Daftar Hadir"
 cari "$JT" ">Berita Acara<" "label tombol Berita Acara"
 

@@ -159,6 +159,8 @@ $judulDok = $bagian === 'analisis' ? 'Analisis Butir Soal'
       <thead><tr>
         <th style="width:30px">No</th><th style="width:80px">NIS</th><th>Nama Siswa</th><th>Kelas</th>
         <th style="width:50px">Benar</th><th style="width:50px">Salah</th><th style="width:50px">Kosong</th>
+        <?php // v1.34.0 (permintaan pemilik): total skor URAIAN/Essai yang diberikan guru. ?>
+        <th style="width:62px">Skor Uraian</th>
         <th style="width:60px">Nilai</th><th style="width:80px">Ketuntasan</th><th style="width:90px">Pelanggaran</th>
       </tr></thead>
       <tbody>
@@ -171,19 +173,23 @@ $judulDok = $bagian === 'analisis' ? 'Analisis Butir Soal'
           <td class="tengah"><?= (int) $r['benar'] ?></td>
           <td class="tengah"><?= (int) $r['salah'] ?></td>
           <td class="tengah"><?= (int) $r['kosong'] ?></td>
+          <td class="tengah">
+            <?php if ((int) $r['uraian_butir'] <= 0): ?>-
+            <?php else: ?><b><?= r1($r['uraian_skor']) ?></b> / <?= r1($r['uraian_maks']) ?><?php endif; ?>
+          </td>
           <td class="tengah"><b><?= r1($r['nilai']) ?></b></td>
           <td class="tengah"><?= (float) $r['nilai'] >= (float) $ringkas['kkm'] ? 'Tuntas' : 'Belum Tuntas' ?></td>
           <td class="tengah"><?= (int) ($r['pelanggaran'] ?? 0) ?></td>
         </tr>
       <?php endforeach; ?>
       <?php if (!$ringkas['baris']): ?>
-        <tr><td colspan="10" class="tengah">Belum ada peserta yang menyelesaikan ujian ini.</td></tr>
+        <tr><td colspan="11" class="tengah">Belum ada peserta yang menyelesaikan ujian ini.</td></tr>
       <?php endif; ?>
       </tbody>
       <tfoot><tr>
         <td colspan="3">RINGKASAN</td>
         <td><?= (int) $ringkas['peserta'] ?> peserta</td>
-        <td colspan="3">Rata-rata <b><?= r1($ringkas['rata']) ?></b></td>
+        <td colspan="4">Rata-rata <b><?= r1($ringkas['rata']) ?></b></td>
         <td colspan="3">Tuntas <?= (int) $ringkas['tuntas'] ?> &middot; Belum <?= (int) $ringkas['belum'] ?>
           &middot; Terendah <?= r1($ringkas['terendah']) ?> &middot; Tertinggi <?= r1($ringkas['tertinggi']) ?></td>
       </tr></tfoot>

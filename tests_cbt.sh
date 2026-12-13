@@ -33,7 +33,7 @@ if [ -z "${1:-}" ]; then
   rm -f "$KERJA"/data/cbt.sqlite* "$KERJA"/data/.schema_ok
   mkdir -p "$KERJA/data/sessions"; chmod 777 "$KERJA/data" "$KERJA/data/sessions" 2>/dev/null || true
   CBT_DB_FILE="$KERJA/data/cbt.sqlite" php -d extension=pdo -d extension=pdo_sqlite "$KERJA/fixture_cbt.php" >/dev/null
-  php -d extension=pdo -d extension=pdo_sqlite -S "127.0.0.1:$PORT" -t "$KERJA" > "/tmp/cbt_uji_srv_$$.log" 2>&1 &
+  php -d extension=pdo -d extension=pdo_sqlite -S "127.0.0.1:$PORT" -t "$KERJA" "$DIR/../cbt_router.php" > "/tmp/cbt_uji_srv_$$.log" 2>&1 &
   SRV_PID=$!
   for _i in $(seq 1 25); do
     curl -s -o /dev/null "http://127.0.0.1:$PORT/login.php" && break
@@ -146,7 +146,7 @@ echo "== 5. Penguncian akun siswa selama ujian =="
 H=$(curl -s -b "$JS" -c "$JS" -o /dev/null -w '%{http_code}' "$BASE/index.php")
 cek "index.php dialihkan (302) saat ujian berjalan" "$H" "302"
 H=$(curl -s -b "$JS" -c "$JS" -o /dev/null -w '%{http_code} %{redirect_url}' "$BASE/akun.php")
-cari "$H" "kerjakan.php" "halaman lain dialihkan ke kerjakan.php"
+cari "$H" "kerjakan?id=" "halaman lain dialihkan ke kerjakan (alamat rapi)"
 
 echo "== 6. Menjawab soal =="
 SESI=$(php -d extension=pdo -d extension=pdo_sqlite -r '
@@ -201,7 +201,7 @@ cek "halaman hasil siswa (200)" "$H" "200"
 LK=$(curl -s -b "$JS" -c "$JS" -o /dev/null -w '%{http_code} %{redirect_url}' \
   -d "csrf=$T" -d "sesi=$SESI" -d 'lanjut=1' "$BASE/selesai.php")
 cek "formulir cadangan (lanjut=1) mengalihkan (302)" "$(printf '%s' "$LK" | cut -d' ' -f1)" "302"
-cari "$LK" "selesai.php?sesi=$SESI" "pengalihan menuju halaman hasil sesi itu"
+cari "$LK" "selesai?sesi=$SESI" "pengalihan menuju halaman hasil sesi itu (alamat rapi)"
 cek "pengumpulan tanpa CSRF lewat formulir cadangan ditolak (302 ke kerjakan)" \
   "$(curl -s -o /dev/null -w '%{http_code}' -d "sesi=$SESI" -d 'lanjut=1' "$BASE/selesai.php")" "302"
 cek "sesi tetap terkumpul (tidak diubah menjadi mengerjakan)" \

@@ -43,7 +43,7 @@ if [ -z "$BASE" ]; then
   EGDB="$EGDIR/eguru_uji.sqlite"
   EGURU_DB_FILE="$EGDB" php -d extension=pdo -d extension=pdo_sqlite "$KERJA/fixture_eguru_uji.php" >/dev/null
   CBT_DB_FILE="$KERJA/data/cbt.sqlite" php -d extension=pdo -d extension=pdo_sqlite "$KERJA/fixture_cbt.php" >/dev/null
-  EGURU_DB_FILE="$EGDB" php -d extension=pdo -d extension=pdo_sqlite -S "127.0.0.1:$PORT" -t "$KERJA" \
+  EGURU_DB_FILE="$EGDB" php -d extension=pdo -d extension=pdo_sqlite -S "127.0.0.1:$PORT" -t "$KERJA" "$DIR/../cbt_router.php" \
     > "/tmp/cbt_cari_srv_$$.log" 2>&1 &
   SRV_PID=$!
   for _i in $(seq 1 25); do curl -s -o /dev/null "$BASE/login.php" && break; sleep 0.4; done
@@ -139,7 +139,7 @@ cari "$S1" "<b>$EG_JUMLAH</b> lembaga untuk kata kunci" "pembanding tetap jumlah
 cari "$S1" 'Tampilkan semua lembaga' "tautan Tampilkan semua lembaga tersedia"
 cari "$S1" '>Reset<' "tautan Reset tersedia saat menyaring"
 cari "$S1" 'value="mootilango"' "kata kunci tetap terisi pada kotak cari"
-cari "$S1" 'sekolah.php?eguru_pilih=94' "lembaga hasil saringan tetap dapat dibuatkan/dibuka"
+cari "$S1" 'sekolah?eguru_pilih=94' "lembaga hasil saringan tetap dapat dibuatkan/dibuka"
 
 echo "== 5. Tidak peduli huruf besar/kecil & sebagian nama =="
 S2=$(curl -s -b "$SP" -c "$SP" --get --data-urlencode "cari=MOOTILANGO" "$BASE/tarik_eguru.php")
@@ -183,8 +183,8 @@ echo "== 10. Membuka lembaga hasil saringan (pindah konteks sekolah) =="
 S10=$(curl -s -b "$SP" -c "$SP" --get --data-urlencode "cari=uji cbt" "$BASE/tarik_eguru.php")
 cari "$S10" '<b>MA\. Uji CBT</b>' "lembaga berpasangan ditemukan lewat pencarian"
 tidakk "$S10" '<b>MA Lembaga Uji Tanpa Isi</b>' "kata kunci dua kata tetap AND"
-TAUTAN=$(printf '%s' "$S10" | grep -o 'tarik_eguru.php?sekolah=[0-9]*' | head -1)
-cari "$TAUTAN" 'tarik_eguru.php?sekolah=' "tautan Buka pada hasil saringan ada"
+TAUTAN=$(printf '%s' "$S10" | grep -o 'tarik_eguru?sekolah=[0-9]*' | head -1)
+cari "$TAUTAN" 'tarik_eguru?sekolah=' "tautan Buka pada hasil saringan ada"
 SID=$(printf '%s' "$TAUTAN" | sed 's/.*=//')
 if [ -n "$SID" ]; then
   cek "pindah konteks dari hasil saringan (302)" \

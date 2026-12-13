@@ -49,7 +49,7 @@ $p->exec("INSERT INTO sekolah (id, nama, jenis, aktif, verifikasi, aktivasi, akt
   (94, 'MA Masa Aktif Habis', 'madrasah', 1, 'disetujui', 'aktif', date('now','-3 day'))");
 PHP
 
-EGURU_DB_FILE="$EGDB" php -d extension=pdo -d extension=pdo_sqlite -S "127.0.0.1:$PORT" -t "$KERJA" > /tmp/cbt_aktif_ui_srv.log 2>&1 &
+EGURU_DB_FILE="$EGDB" php -d extension=pdo -d extension=pdo_sqlite -S "127.0.0.1:$PORT" -t "$KERJA" "$DIR/../cbt_router.php" > /tmp/cbt_aktif_ui_srv.log 2>&1 &
 SRV=$!
 trap 'kill $SRV 2>/dev/null || true' EXIT
 for i in $(seq 1 25); do

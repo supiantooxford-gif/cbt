@@ -83,7 +83,7 @@ async function masuk(page, user, sandi) {
   await page.evaluate(() => window.dispatchEvent(new Event('blur')));
   await Promise.all([page.waitForNavigation({ timeout: 15000 }), page.waitForTimeout(300)]);
   await page.waitForTimeout(1500);
-  benar('pelanggaran ke-3 memindahkan siswa ke halaman hasil', page.url().includes('selesai.php'));
+  benar('pelanggaran ke-3 memindahkan siswa ke halaman hasil', page.url().includes('/selesai'));
   benar('halaman hasil menyebut penghentian karena pelanggaran',
     (await page.content()).includes('batas pelanggaran'));
 
@@ -92,13 +92,13 @@ async function masuk(page, user, sandi) {
   await page.goto(BASE + '/ujian_siswa.php');
   await Promise.all([page.waitForNavigation(), (await page.$('a.btn-utama')).click()]);
   await page.waitForTimeout(300);
-  const sudahKerjakan = page.url().includes('kerjakan.php');
+  const sudahKerjakan = page.url().includes('/kerjakan');
   if (sudahKerjakan) {
     await page.click('#btnMulaiUjian').catch(() => {});
     await page.waitForTimeout(300);
     await page.goto(BASE + '/guru.php');
     await page.waitForTimeout(300);
-    benar('halaman lain dialihkan ke kerjakan.php selama ujian berjalan', page.url().includes('kerjakan.php'));
+    benar('halaman lain dialihkan ke kerjakan.php selama ujian berjalan', page.url().includes('/kerjakan'));
     const adaMenu = await page.$('.sidebar');
     benar('menu aplikasi tidak ditampilkan pada halaman ujian', !adaMenu);
   } else {

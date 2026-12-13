@@ -44,7 +44,7 @@ if [ -z "${1:-}" ]; then
   rm -f "$KERJA"/data/cbt.sqlite* "$KERJA"/data/.schema_ok
   mkdir -p "$KERJA/data/sessions"; chmod 777 "$KERJA/data" "$KERJA/data/sessions" 2>/dev/null || true
   CBT_DB_FILE="$KERJA/data/cbt.sqlite" php -d extension=pdo -d extension=pdo_sqlite "$KERJA/fixture_cbt.php" >/dev/null
-  php -d extension=pdo -d extension=pdo_sqlite -S "127.0.0.1:$PORT" -t "$KERJA" > "/tmp/cbt_pengaturan_srv_$$.log" 2>&1 &
+  php -d extension=pdo -d extension=pdo_sqlite -S "127.0.0.1:$PORT" -t "$KERJA" "$DIR/../cbt_router.php" > "/tmp/cbt_pengaturan_srv_$$.log" 2>&1 &
   SRV_PID=$!
   for _i in $(seq 1 25); do
     curl -s -o /dev/null "http://127.0.0.1:$PORT/login.php" && break
@@ -124,11 +124,11 @@ cari "$HOME" '<summary class="nav-grup nav-lipat-kepala">Pengaturan' "kepala sub
 cari "$HOME" 'class="nav-caret" aria-hidden="true"' "ada penanda buka-tutup (caret)"
 cek "kelima menu berada di dalam sub menu, urutannya benar" \
   "$(urutan_sub "$HOME_F")" \
-  "biaya_aktivasi.php,jenis_ujian.php,soal_otomatis.php,logo.php,pengguna.php"
+  "biaya_aktivasi,jenis_ujian,soal_otomatis,logo,pengguna"
 SUB="$(navsub "$HOME_F")"
-for pasang in 'Biaya &amp; Aktivasi|biaya_aktivasi.php' 'Jenis Penilaian|jenis_ujian.php' \
-              'Soal Otomatis|soal_otomatis.php' 'Logo Aplikasi|logo.php' \
-              'Akun Super Admin|pengguna.php'; do
+for pasang in 'Biaya &amp; Aktivasi|biaya_aktivasi' 'Jenis Penilaian|jenis_ujian' \
+              'Soal Otomatis|soal_otomatis' 'Logo Aplikasi|logo' \
+              'Akun Super Admin|pengguna'; do
   label="${pasang%%|*}"; tautan="${pasang##*|}"
   cari "$SUB" "$label" "sub menu memuat label \"$label\""
   cek "tautan $tautan tepat satu di sub menu" "$(hitung "$SUB" "href=\"$tautan\"")" "1"
@@ -138,12 +138,12 @@ cek "sub menu berisi tepat 5 tautan" "$(hitung "$SUB" 'class="nav-item')" "5"
 # ------------------------------------------------------------------ 2
 echo "== 2. Menu lama tetap ada di luar sub menu =="
 NAVLUAR="${HOME%%<div class=\"nav-sub\">*}"
-cari "$NAVLUAR" 'href="index.php"' "menu Ringkasan tetap ada"
+cari "$NAVLUAR" 'href="./"' "menu Ringkasan tetap ada"
 cari "$NAVLUAR" 'Kelola Sekolah' "menu Kelola Sekolah tetap ada"
 cari "$NAVLUAR" 'Tarik Data dari e-GURU' "menu Tarik Data dari e-GURU tetap ada"
-cari "$HOME" 'href="akun.php"' "menu Akun Saya tetap ada"
-cari "$HOME" 'href="logout.php"' "menu Keluar tetap ada"
-cek "tidak ada menu ganda di luar sub menu" "$(hitung "$NAVLUAR" 'href="biaya_aktivasi.php"')" "0"
+cari "$HOME" 'href="akun"' "menu Akun Saya tetap ada"
+cari "$HOME" 'href="logout"' "menu Keluar tetap ada"
+cek "tidak ada menu ganda di luar sub menu" "$(hitung "$NAVLUAR" 'href="biaya_aktivasi"')" "0"
 cari "$HOME" '<div class="nav-grup">Akun</div>' "grup Akun tetap ada"
 
 # ------------------------------------------------------------------ 3
@@ -152,7 +152,7 @@ for f in biaya_aktivasi jenis_ujian soal_otomatis logo pengguna; do
   HAL_F="/tmp/cbt_peng_${f}_$$.html"
   KODE=$(curl -s -b "$JS" -c "$JS" -o "$HAL_F" -w '%{http_code}' "$BASE/$f.php")
   cek "halaman $f.php dijawab 200" "$KODE" "200"
-  cek "menu $f.php menyala (aktif)" "$(nav_aktif "$HAL_F")" "$f.php"
+  cek "menu $f menyala (aktif)" "$(nav_aktif "$HAL_F")" "$f"
   cari "$(cat "$HAL_F")" '<details class="nav-lipat" open>' "sub menu tetap terbuka di halaman $f.php"
   rm -f "$HAL_F"
 done

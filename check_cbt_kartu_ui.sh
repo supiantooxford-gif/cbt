@@ -56,7 +56,7 @@ q("UPDATE sekolah SET logo = ? WHERE id = 1", ["assets/logo-uji.png"]);
 // foto tercetak bila ada, dan huruf awal nama bila foto kosong (v1.28.0).
 q("UPDATE siswa SET foto = ? WHERE sekolah_id = 1 AND nis = ?", ["assets/foto-uji.png", "UI0001"]);'
 
-php -d extension=pdo -d extension=pdo_sqlite -S "127.0.0.1:$PORT" -t "$KERJA" > /tmp/cbt_kartu_ui.log 2>&1 &
+php -d extension=pdo -d extension=pdo_sqlite -S "127.0.0.1:$PORT" -t "$KERJA" "$DIR/../cbt_router.php" > /tmp/cbt_kartu_ui.log 2>&1 &
 SRV=$!
 trap 'kill $SRV 2>/dev/null || true' EXIT
 for i in $(seq 1 25); do curl -s -o /dev/null "$BASE/login.php" && break; sleep 0.4; done

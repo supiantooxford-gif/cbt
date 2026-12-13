@@ -42,7 +42,7 @@ if [ -z "$BASE" ]; then
   rm -f "$KERJA"/data/cbt.sqlite* "$KERJA"/data/.schema_ok
   mkdir -p "$KERJA/data/sessions"; chmod 777 "$KERJA/data" "$KERJA/data/sessions" 2>/dev/null || true
   CBT_DB_FILE="$KERJA/data/cbt.sqlite" php -d extension=pdo -d extension=pdo_sqlite "$KERJA/fixture_cbt.php" >/dev/null
-  php -d extension=pdo -d extension=pdo_sqlite -S "127.0.0.1:$PORT" -t "$KERJA" > "/tmp/cbt_bg_srv_$$.log" 2>&1 &
+  php -d extension=pdo -d extension=pdo_sqlite -S "127.0.0.1:$PORT" -t "$KERJA" "$DIR/../cbt_router.php" > "/tmp/cbt_bg_srv_$$.log" 2>&1 &
   SRV_PID=$!
   for _i in $(seq 1 25); do
     curl -s -o /dev/null "$BASE/login.php" && break
@@ -258,8 +258,8 @@ done
 tidakk "$BS" 'href="/' "Bank Soal tanpa tautan absolut"
 tidakk "$BS" 'src="/' "Bank Soal tanpa aset absolut"
 tidakk "$IJA" 'href="/' "Dashboard guru tanpa tautan absolut"
-cari "$BS" "bank_soal_word.php" "tombol unduh Word memakai tautan relatif"
-cari "$BS" "cetak_bank_soal.php" "tombol cetak memakai tautan relatif"
+cari "$BS" "bank_soal_word" "tombol unduh Word memakai tautan relatif"
+cari "$BS" "cetak_bank_soal" "tombol cetak memakai tautan relatif"
 
 echo
 echo "===== HASIL: $LULUS lulus, $GAGAL gagal ====="

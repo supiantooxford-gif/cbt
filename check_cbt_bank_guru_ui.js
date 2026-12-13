@@ -66,14 +66,14 @@ const kartuNilai = (page, label) => page.evaluate((l) => {
   await page.setViewportSize({ width: 1440, height: 900 });
 
   // Klik menu Bank Soal dari sidebar (alur nyata, bukan URL langsung)
-  await Promise.all([page.waitForNavigation(), page.click('a.nav-item[href="bank_soal.php"]')]);
+  await Promise.all([page.waitForNavigation(), page.click('a.nav-item[href="bank_soal"]')]);
   isi = await page.content();
   benar('Bank Soal guru: hanya soal milik sendiri tampil', isi.includes('Soal milik Siti Aminah'));
   benar('Bank Soal guru: keterangan milik sendiri tampil', !!(await page.$('#ketBankGuru')));
   benar('Bank Soal guru: TIDAK ada kotak saringan Guru Penyusun', !(await page.$('select[name="guru"]')));
   benar('Bank Soal guru: TIDAK ada soal guru lain', !isi.includes('Hasil 12 x 8 adalah'));
-  benar('tombol Unduh Word tetap ada', !!(await page.$('a[href^="bank_soal_word.php"]')));
-  benar('tombol Cetak Rapi tetap ada', !!(await page.$('a[href^="cetak_bank_soal.php"]')));
+  benar('tombol Unduh Word tetap ada', !!(await page.$('a[href^="bank_soal_word"]')));
+  benar('tombol Cetak Rapi tetap ada', !!(await page.$('a[href^="cetak_bank_soal"]')));
   benar('tanpa luapan mendatar Bank Soal guru (1440)', (await luapan(page)) <= 1);
   await page.setViewportSize({ width: 390, height: 820 });
   await page.reload();
@@ -88,9 +88,9 @@ const kartuNilai = (page, label) => page.evaluate((l) => {
   benar('ujian milik sendiri tampil di dashboard', isi.includes('Ulangan Harian Matematika'));
   benar('kartu Ujian pemilik = 1', (await kartuNilai(page, 'Ujian')) === '1');
   benar('kartu Sesi Selesai pemilik = 1', (await kartuNilai(page, 'Sesi Selesai')) === '1');
-  benar('tombol Kelola tersedia untuk ujian sendiri', !!(await page.$('a[href^="ujian_edit.php?id="]')));
+  benar('tombol Kelola tersedia untuk ujian sendiri', !!(await page.$('a[href^="ujian_edit?id="]')));
 
-  await Promise.all([page.waitForNavigation(), page.click('a.nav-item[href="bank_soal.php"]')]);
+  await Promise.all([page.waitForNavigation(), page.click('a.nav-item[href="bank_soal"]')]);
   isi = await page.content();
   benar('Bank Soal pemilik: soalnya tampil', isi.includes('Hasil 12 x 8 adalah'));
   benar('Bank Soal pemilik: kunci jawaban tampil', isi.includes('Kunci Jawaban:'));
@@ -107,7 +107,7 @@ const kartuNilai = (page, label) => page.evaluate((l) => {
   benar('operator melihat ujian guru di dashboard', isi.includes('Ulangan Harian Matematika'));
   benar('operator tidak diberi keterangan "Hanya ujian yang Anda buat"',
     !isi.includes('Hanya ujian yang Anda buat'));
-  await Promise.all([page.waitForNavigation(), page.click('a.nav-item[href="bank_soal.php"]')]);
+  await Promise.all([page.waitForNavigation(), page.click('a.nav-item[href="bank_soal"]')]);
   isi = await page.content();
   benar('operator melihat soal guru (seluruh sekolah)', isi.includes('Hasil 12 x 8 adalah'));
   benar('operator: kotak saringan Guru Penyusun ADA', !!(await page.$('select[name="guru"]')));

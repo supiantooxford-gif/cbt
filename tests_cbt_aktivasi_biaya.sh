@@ -36,7 +36,7 @@ if [ -z "$BASE" ]; then
   CBT_DB_FILE="$KERJA/data/cbt.sqlite" php -d extension=pdo -d extension=pdo_sqlite -r '
 require "'"$KERJA"'/inc/init.php";
 q("UPDATE users SET password = ? WHERE username = ?", [password_hash("'"$SANDI_ADMIN"'", PASSWORD_DEFAULT), "admin"]);'
-  php -d extension=pdo -d extension=pdo_sqlite -S "127.0.0.1:$PORT" -t "$KERJA" > "/tmp/cbt_akt_srv_$$.log" 2>&1 &
+  php -d extension=pdo -d extension=pdo_sqlite -S "127.0.0.1:$PORT" -t "$KERJA" "$DIR/../cbt_router.php" > "/tmp/cbt_akt_srv_$$.log" 2>&1 &
   SRV_PID=$!
   for _i in $(seq 1 25); do
     curl -s -o /dev/null "$BASE/login.php" && break

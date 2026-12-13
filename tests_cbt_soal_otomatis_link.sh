@@ -44,7 +44,7 @@ if [ -z "${1:-}" ]; then
   rm -f "$KERJA"/data/cbt.sqlite* "$KERJA"/data/.schema_ok
   mkdir -p "$KERJA/data/sessions"; chmod 777 "$KERJA/data" "$KERJA/data/sessions" 2>/dev/null || true
   CBT_DB_FILE="$KERJA/data/cbt.sqlite" php -d extension=pdo -d extension=pdo_sqlite "$KERJA/fixture_cbt.php" >/dev/null
-  php -d extension=pdo -d extension=pdo_sqlite -S "127.0.0.1:$PORT" -t "$KERJA" > "/tmp/cbt_solink_srv_$$.log" 2>&1 &
+  php -d extension=pdo -d extension=pdo_sqlite -S "127.0.0.1:$PORT" -t "$KERJA" "$DIR/../cbt_router.php" > "/tmp/cbt_solink_srv_$$.log" 2>&1 &
   SRV_PID=$!
   for _i in $(seq 1 25); do
     curl -s -o /dev/null "http://127.0.0.1:$PORT/login.php" && break
@@ -106,7 +106,7 @@ cek "belum ada nilai tersimpan (masih bawaan)" "$(tautan_tersimpan)" ""
 
 echo "== 2. Menu & halaman Super Admin =="
 HOME=$(curl -s -b "$JS" -c "$JS" "$BASE/index.php")
-cari2 "$HOME" 'soal_otomatis.php' "sidebar Super Admin memuat menu Soal Otomatis"
+cari2 "$HOME" 'soal_otomatis' "sidebar Super Admin memuat menu Soal Otomatis"
 cari2 "$HOME" 'Soal Otomatis' "label menu 'Soal Otomatis' tampil"
 KODE=$(curl -s -b "$JS" -c "$JS" -o /tmp/cbt_solink_page.html -w '%{http_code}' "$BASE/soal_otomatis.php")
 cek "halaman soal_otomatis.php dibuka Super Admin (200)" "$KODE" "200"

@@ -48,7 +48,7 @@ q("INSERT INTO soal (sekolah_id, ujian_id, jenis, pertanyaan, opsi, jawaban, sko
   [$sid, $ujS, "pg", "Soal milik Siti Aminah", opsi_encode(["A", "B"]), json_encode(0), 1, 10, $now]);
 echo "keadaan uji siap: ujian ahmad=$ujA, ujian siti=$ujS\n";'
 
-php -d extension=pdo -d extension=pdo_sqlite -S "127.0.0.1:$PORT" -t "$KERJA" > /tmp/cbt_bank_guru_ui.log 2>&1 &
+php -d extension=pdo -d extension=pdo_sqlite -S "127.0.0.1:$PORT" -t "$KERJA" "$DIR/../cbt_router.php" > /tmp/cbt_bank_guru_ui.log 2>&1 &
 SRV=$!
 trap 'kill $SRV 2>/dev/null || true' EXIT
 for i in $(seq 1 25); do curl -s -o /dev/null "$BASE/login.php" && break; sleep 0.4; done

@@ -38,9 +38,9 @@ async function masuk(page, user, sandi) {
   await masuk(page, 'admin', SANDI);
   benar('menu "Biaya & Aktivasi" ada di sidebar',
     (await page.content()).includes('Biaya &amp; Aktivasi'));
-  await page.click('a.nav-item[href="biaya_aktivasi.php"]');
+  await page.click('a.nav-item[href="biaya_aktivasi"]');
   await page.waitForLoadState('domcontentloaded');
-  benar('halaman Biaya & Aktivasi terbuka', page.url().includes('biaya_aktivasi.php'));
+  benar('halaman Biaya & Aktivasi terbuka', page.url().includes('/biaya_aktivasi'));
   for (const id of ['aktivasi_biaya', 'aktivasi_biaya_langganan', 'aktivasi_wa',
     'aktivasi_rekening', 'aktivasi_rekening_ket']) {
     benar('isian #' + id + ' tersedia', !!(await page.$('#' + id)));

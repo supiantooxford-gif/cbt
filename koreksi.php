@@ -67,7 +67,11 @@ page_top('Koreksi Jawaban Uraian');
     <h3>Koreksi: <?= e((string) ($siswa['nama'] ?? '-')) ?></h3>
     <div class="sub"><?= e((string) $uj['judul']) ?> &middot;
       nilai saat ini <b><?= r1($sesi['nilai'] ?? 0) ?></b></div>
-    <div class="kanan"><a class="btn btn-sm" href="hasil_ujian.php?id=<?= (int) $uj['id'] ?>">Kembali ke Hasil</a></div>
+    <div class="kanan row-actions">
+      <?php // v1.35.0: jalan pintas melihat SELURUH jawaban siswa (bukan hanya uraian). ?>
+      <a class="btn btn-sm" href="jawaban_siswa.php?sesi=<?= (int) $sesiId ?>">Lihat Semua Jawaban</a>
+      <a class="btn btn-sm" href="hasil_ujian.php?id=<?= (int) $uj['id'] ?>">Kembali ke Hasil</a>
+    </div>
   </div>
   <div class="card-body">
     <div class="alert alert-info">Soal uraian dinilai otomatis dari kata kunci. Periksa jawaban siswa

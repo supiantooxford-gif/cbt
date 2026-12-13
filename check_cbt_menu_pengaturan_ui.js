@@ -60,7 +60,7 @@ const luapan = (page) => page.evaluate(() => document.documentElement.scrollWidt
       ['Biaya & Aktivasi', 'Jenis Penilaian', 'Soal Otomatis', 'Logo Aplikasi', 'Akun Super Admin']);
     const href = await tautan.evaluateAll((a) => a.map((x) => x.getAttribute('href')));
     cek('berkas tujuan tautan', href,
-      ['biaya_aktivasi.php', 'jenis_ujian.php', 'soal_otomatis.php', 'logo.php', 'pengguna.php']);
+      ['biaya_aktivasi', 'jenis_ujian', 'soal_otomatis', 'logo', 'pengguna']);
     let semuaTerlihat = true;
     for (let i = 0; i < 5; i++) { if (!(await tautan.nth(i).isVisible())) semuaTerlihat = false; }
     benar('kelima tautan terlihat tanpa perlu membuka apa pun', semuaTerlihat);
@@ -90,13 +90,13 @@ const luapan = (page) => page.evaluate(() => document.documentElement.scrollWidt
     await page.waitForTimeout(320);   // tunggu transisi caret (0,18 s) selesai
     const putarTutup = await page.locator('.nav-caret').evaluate((n) => getComputedStyle(n).transform);
     cek('caret kembali diam saat tertutup', putarTutup, 'none');
-    benar('halaman tidak berpindah saat kepala sub menu diklik', page.url().includes('/index.php'));
+    benar('halaman tidak berpindah saat kepala sub menu diklik', /\/index\.php$|\/$/.test(page.url()));
     await page.click('.nav-lipat > summary');
     benar('diklik lagi, sub menu TERBUKA kembali', await lipat.first().evaluate((d) => d.open));
     benar('tautan tampil lagi', await tautan.first().isVisible());
 
     console.log('== 4. Kelima menu membuka halamannya & menyala ==');
-    for (const tujuan of ['biaya_aktivasi.php', 'jenis_ujian.php', 'soal_otomatis.php', 'logo.php', 'pengguna.php']) {
+    for (const tujuan of ['biaya_aktivasi', 'jenis_ujian', 'soal_otomatis', 'logo', 'pengguna']) {
       await Promise.all([page.waitForNavigation(), page.click('.nav-sub a[href="' + tujuan + '"]')]);
       benar('klik sub menu membuka ' + tujuan, page.url().endsWith('/' + tujuan));
       const aktif = page.locator('.nav-sub a.nav-item.on');
@@ -126,7 +126,7 @@ const luapan = (page) => page.evaluate(() => document.documentElement.scrollWidt
     benar('tautan sub menu terlihat tanpa JavaScript', await tautan.first().isVisible());
     await tautan.nth(1).click();
     await page.waitForLoadState('domcontentloaded');
-    benar('tautan sub menu bisa dibuka tanpa JavaScript', page.url().endsWith('/jenis_ujian.php'));
+    benar('tautan sub menu bisa dibuka tanpa JavaScript', page.url().endsWith('/jenis_ujian'));
     await b.close();
   }
 
@@ -153,8 +153,8 @@ const luapan = (page) => page.evaluate(() => document.documentElement.scrollWidt
     benar('seluruh tautan sub menu berada di dalam layar HP', diLayar);
     benar('tinggi tautan nyaman disentuh di HP', tinggiCukup);
     cek('tanpa luapan mendatar 390 (menu terbuka)', await luapan(page), 0);
-    await Promise.all([page.waitForNavigation(), page.click('.nav-sub a[href="logo.php"]')]);
-    benar('tautan sub menu bisa dibuka di HP', page.url().endsWith('/logo.php'));
+    await Promise.all([page.waitForNavigation(), page.click('.nav-sub a[href="logo"]')]);
+    benar('tautan sub menu bisa dibuka di HP', page.url().endsWith('/logo'));
     cek('tanpa galat konsol di HP', galat, []);
     await b.close();
   }

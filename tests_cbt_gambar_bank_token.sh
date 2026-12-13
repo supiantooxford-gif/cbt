@@ -51,7 +51,7 @@ PY
   # mengambil gambar dari dirinya sendiri (akan deadlock).
   php -d extension=pdo -d extension=pdo_sqlite -S "127.0.0.1:$MPORT" -t "$KERJA/media" > "/tmp/cbt_gb_media_$$.log" 2>&1 &
   MEDIA_PID=$!
-  php -d extension=pdo -d extension=pdo_sqlite -S "127.0.0.1:$PORT" -t "$KERJA" > "/tmp/cbt_gb_srv_$$.log" 2>&1 &
+  php -d extension=pdo -d extension=pdo_sqlite -S "127.0.0.1:$PORT" -t "$KERJA" "$DIR/../cbt_router.php" > "/tmp/cbt_gb_srv_$$.log" 2>&1 &
   SRV_PID=$!
   for _i in $(seq 1 25); do curl -s -o /dev/null "$BASE/login.php" && break; sleep 0.4; done
   DB="$KERJA/data/cbt.sqlite"
@@ -106,7 +106,7 @@ SOAL1=$(sql "SELECT id FROM soal WHERE ujian_id=$UJ ORDER BY urutan LIMIT 1")
 T=$(csrf "$GR" "soal_edit.php?ujian=$UJ&id=$SOAL1")
 H=$(curl -s -b "$GR" -c "$GR" "$BASE/soal_edit.php?ujian=$UJ&id=$SOAL1")
 cari "$H" "Gambar Soal" "kartu Gambar Soal tampil pada halaman soal"
-cari "$H" "upload_soal_gambar.php" "form unggah gambar tersedia"
+cari "$H" "upload_soal_gambar" "form unggah gambar tersedia"
 # kartu gambar harus DI LUAR form soal (HTML tidak mengizinkan form bersarang)
 POS_FORM=$(printf '%s' "$H" | grep -bo '</form>' | head -1 | cut -d: -f1)
 POS_KARTU=$(printf '%s' "$H" | grep -bo 'id="cardGambarSoal"' | head -1 | cut -d: -f1)
@@ -169,7 +169,7 @@ JUMLAH_BANK=$(sql "SELECT COUNT(*) FROM soal WHERE sekolah_id=1")
 # jumlah soal bank = jumlah soal di basis data (otomatis)
 if [ "$JUMLAH_BANK" -gt 0 ]; then ok "bank soal memuat $JUMLAH_BANK soal (otomatis dari ujian)"; else no "bank soal kosong"; fi
 # menu sidebar guru
-cari "$BANK" "bank_soal.php" "menu Bank Soal ada di sidebar guru"
+cari "$BANK" "bank_soal" "menu Bank Soal ada di sidebar guru"
 # unduh Word
 H=$(curl -s -b "$GR" -o /tmp/cbt_gb_bank.docx -w '%{http_code}' "$BASE/bank_soal_word.php")
 cek "unduh Word bank soal (200)" "$H" "200"
@@ -238,7 +238,7 @@ phpuji -r '
 require "'"$DIR"'/inc/init.php";
 q("UPDATE ujian SET mulai = ?, selesai = ? WHERE id = ?", [date("Y-m-d H:i:s", time()+3600), date("Y-m-d H:i:s", time()+7200), '"$UJ"']);'
 H=$(curl -s -b "$SW" -o /dev/null -w '%{http_code} %{redirect_url}' "$BASE/kerjakan.php?id=$UJ")
-cari "$H" "ujian_siswa.php" "sebelum jadwal dibuka siswa dialihkan"
+cari "$H" "ujian_siswa" "sebelum jadwal dibuka siswa dialihkan"
 # buka jadwal sekarang
 phpuji -r '
 require "'"$DIR"'/inc/init.php";
@@ -256,7 +256,7 @@ T=$(csrf "$SW" "kerjakan.php?id=$UJ")
 RENDAH=$(printf '%s' "$TOKEN" | tr 'A-Z' 'a-z')
 curl -s -b "$SW" -c "$SW" -o /dev/null -w '%{http_code} %{redirect_url}\n' -d "csrf=$T" -d 'aksi=token' \
   --data-urlencode "token=$RENDAH" "$BASE/kerjakan.php?id=$UJ" > /tmp/cbt_gb_ok.txt
-cari "$(cat /tmp/cbt_gb_ok.txt)" "kerjakan.php" "token benar membuka soal (dialihkan)"
+cari "$(cat /tmp/cbt_gb_ok.txt)" "kerjakan" "token benar membuka soal (dialihkan)"
 H=$(curl -s -b "$SW" -o /tmp/cbt_gb_kerjakan.html -w '%{http_code}' "$BASE/kerjakan.php?id=$UJ")
 cek "halaman pengerjaan terbuka setelah token (200)" "$H" "200"
 cari "$(cat /tmp/cbt_gb_kerjakan.html)" "soal-card" "soal tampil setelah token benar"

@@ -80,6 +80,8 @@ page_top('Analisis Hasil Ujian');
       <table class="tbl">
         <thead><tr><th>No</th><th>Nama Siswa</th><th>NIS</th><th>Kelas</th>
           <th class="center">Benar</th><th class="center">Salah</th><th class="center">Kosong</th>
+          <?php // v1.34.0 (permintaan pemilik): total skor URAIAN/Essai yang diberikan guru. ?>
+          <th class="center">Skor Uraian</th>
           <th class="center">Nilai</th><th class="center">Ketuntasan</th><th class="kanan">Aksi</th></tr></thead>
         <tbody>
         <?php foreach ($ringkas['baris'] as $i => $r): ?>
@@ -91,17 +93,40 @@ page_top('Analisis Hasil Ujian');
             <td class="center"><?= (int) $r['benar'] ?? '-' ?></td>
             <td class="center"><?= (int) $r['salah'] ?? '-' ?></td>
             <td class="center"><?= (int) $r['kosong'] ?? '-' ?></td>
+            <td class="center">
+              <?php if ((int) $r['uraian_butir'] <= 0): ?>
+                <span class="mut" title="Ujian ini tidak memiliki soal uraian/essai">-</span>
+              <?php else: ?>
+                <?php
+                // Angka DITEBALKAN bila skornya sudah ditetapkan guru (hasil koreksi); bila masih
+                // penilaian otomatis, angkanya ditulis biasa supaya tidak disangka "sudah dikoreksi".
+                $sudahKoreksi = (int) $r['uraian_dikoreksi'] > 0;
+                $ketUraian = $sudahKoreksi
+                    ? (int) $r['uraian_dikoreksi'] . ' butir uraian dikoreksi guru'
+                    : 'skor uraian masih otomatis (belum dikoreksi guru)';
+                ?>
+                <span title="<?= e($ketUraian) ?>"><?php if ($sudahKoreksi): ?><b><?= r1($r['uraian_skor']) ?></b><?php else: ?><?= r1($r['uraian_skor']) ?><?php endif; ?>
+                  <small class="mut">/ <?= r1($r['uraian_maks']) ?></small></span>
+              <?php endif; ?>
+            </td>
             <td class="center"><b><?= r1($r['nilai']) ?></b></td>
             <td class="center">
               <?php if ((float) $r['nilai'] >= (float) $ringkas['kkm']): ?>
                 <span class="pil pil-ok">Tuntas</span>
               <?php else: ?><span class="pil pil-err">Belum</span><?php endif; ?>
             </td>
-            <td class="kanan"><a class="btn btn-sm" href="koreksi.php?sesi=<?= (int) $r['id'] ?>">Koreksi</a></td>
+            <td class="kanan">
+              <?php // v1.35.0 (permintaan pemilik): "Lihat Jawaban" untuk mengetahui jawaban per siswa. ?>
+              <div class="row-actions aksi-nilai">
+                <a class="btn btn-sm btn-lihat-jawaban" href="jawaban_siswa.php?sesi=<?= (int) $r['id'] ?>"
+                   title="Lihat jawaban siswa ini per butir soal">Lihat Jawaban</a>
+                <a class="btn btn-sm" href="koreksi.php?sesi=<?= (int) $r['id'] ?>">Koreksi</a>
+              </div>
+            </td>
           </tr>
         <?php endforeach; ?>
         <?php if (!$ringkas['baris']): ?>
-          <tr><td colspan="10" class="kosong">Belum ada siswa yang menyelesaikan ujian ini.</td></tr>
+          <tr><td colspan="11" class="kosong">Belum ada siswa yang menyelesaikan ujian ini.</td></tr>
         <?php endif; ?>
         </tbody>
       </table>

@@ -129,7 +129,7 @@ table.ba-identitas td{width:52mm}
     <b><?= e((string) $uj['jenis_ujian']) ?></b> mata pelajaran <b><?= e($mapel) ?></b>
     untuk kelas <b><?= e($kelasNama ? implode(', ', $kelasNama) : '-') ?></b>
     di <b><?= e($sekolahNama) ?></b>, mulai pukul <b><?= e($jamMulai) ?></b> sampai dengan
-    pukul <b><?= e($jamSelesai) ?></b>.</p>
+    pukul <b><?= e($jamSelesai) ?></b> <?= e($jd['zona']) ?>.</p>
 
   <p class="ba-isi">Ujian diikuti oleh <b><?= $hadir ?></b> peserta dari <b><?= $total ?></b> siswa
     yang terdaftar pada kelas sasaran, sehingga <b><?= $tidak ?></b> siswa tidak hadir. Seluruh peserta

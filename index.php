@@ -1,6 +1,15 @@
 <?php
 /** Dashboard (berbeda menurut peran). */
 declare(strict_types=1);
+// ALAMAT RAPI (v1.37.0): `index.php` adalah PINTU DEPAN aplikasi. Setiap jalur yang bukan berkas
+// nyata diserahkan server (Caddy) ke berkas ini, jadi di sini jalur rapi (mis. `…/cbt/ujian`)
+// diterjemahkan menjadi berkas halaman tujuan. Lihat inc/rute.php — jangan menambahkan logika rute
+// di tempat lain.
+require_once __DIR__ . '/inc/rute.php';
+if (rute_jalankan()) {
+    exit;   // jalur rapi sudah dimuat; dasbor di bawah TIDAK boleh ikut berjalan.
+}
+
 require_once __DIR__ . '/inc/init.php';
 
 $u = require_login();

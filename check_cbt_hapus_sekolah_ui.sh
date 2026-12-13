@@ -40,7 +40,7 @@ foreach ([["Sekolah Uji Hapus A", "SD/MI", 1], ["Sekolah Uji Hapus B", "SMP/MTs"
     provision_sekolah((int) db()->lastInsertId());
 }' 2>/dev/null || CBT_DB_FILE="$KERJA/data/cbt.sqlite" php -d extension=pdo -d extension=pdo_sqlite "$KERJA/fixture_cbt.php" >/dev/null
 
-php -d extension=pdo -d extension=pdo_sqlite -S "127.0.0.1:$PORT" -t "$KERJA" > /tmp/cbt_hapus_ui_srv.log 2>&1 &
+php -d extension=pdo -d extension=pdo_sqlite -S "127.0.0.1:$PORT" -t "$KERJA" "$DIR/../cbt_router.php" > /tmp/cbt_hapus_ui_srv.log 2>&1 &
 SRV=$!
 trap 'kill $SRV 2>/dev/null || true' EXIT
 for i in $(seq 1 25); do

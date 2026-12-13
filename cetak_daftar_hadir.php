@@ -89,7 +89,8 @@ table.dh-tbl td.nama-peserta{font-weight:600}
     <span>Jenis Ujian: <?= e((string) $uj['jenis_ujian']) ?></span>
     <span>Kelas: <?= e($kelasNama ? implode(', ', $kelasNama) : '-') ?></span>
     <span>Hari/Tanggal: <b><?= e($jd['hari'] . ', ' . $jd['tanggal']) ?></b></span>
-    <span>Waktu: <?= e($jd['jam']) ?></span>
+    <?php // v1.33.0: jam dicetak pada ZONA UJIAN + labelnya (WIB/WITA/WIT). ?>
+    <span>Waktu: <?= e($jd['jam']) ?> <?= e($jd['zona']) ?></span>
     <span>Jumlah Peserta: <b><?= count($peserta) ?></b></span>
   </div>
 

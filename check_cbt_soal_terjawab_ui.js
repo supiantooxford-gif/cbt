@@ -148,12 +148,12 @@ async function bukaUjian(p) {
   await p.waitForTimeout(300);
   await p.click('#btnYaKumpulkan');
   try {
-    await p.waitForURL(/selesai\.php\?sesi=/, { timeout: 25000 });
+    await p.waitForURL(/selesai\?sesi=/, { timeout: 25000 });
   } catch (e) {
     console.log('     (waktu tunggu habis; URL: ' + p.url().replace(BASE, '') + ')');
   }
   const teksHasil = (await p.textContent('body')).replace(/\s+/g, ' ');
-  benar('halaman hasil terbuka', p.url().includes('selesai.php'));
+  benar('halaman hasil terbuka', p.url().includes('/selesai'));
   // Skor maksimum 12 (pg 1 + pgk 2 + bs 2 + jodoh 2 + isian 1 + uraian 4).
   const skor = (teksHasil.match(/(?:Nilai|Skor)\D{0,20}(\d+(?:[.,]\d+)?)/) || [])[1] || '';
   benar('nilai akhir memuat angka (' + skor + ')', skor !== '');

@@ -33,7 +33,7 @@ if [ -z "$BASE" ]; then
   EGDB="$EGDIR/eguru_uji.sqlite"
   EGURU_DB_FILE="$EGDB" php -d extension=pdo -d extension=pdo_sqlite "$KERJA/fixture_eguru_uji.php" >/dev/null
   CBT_DB_FILE="$KERJA/data/cbt.sqlite" php -d extension=pdo -d extension=pdo_sqlite "$KERJA/fixture_cbt.php" >/dev/null
-  EGURU_DB_FILE="$EGDB" php -d extension=pdo -d extension=pdo_sqlite -S "127.0.0.1:$PORT" -t "$KERJA" \
+  EGURU_DB_FILE="$EGDB" php -d extension=pdo -d extension=pdo_sqlite -S "127.0.0.1:$PORT" -t "$KERJA" "$DIR/../cbt_router.php" \
     > "/tmp/cbt_tarik_srv_$$.log" 2>&1 &
   SRV_PID=$!
   for _i in $(seq 1 25); do curl -s -o /dev/null "$BASE/login.php" && break; sleep 0.4; done
@@ -96,7 +96,7 @@ cek "guru ditolak (403)" "$(curl -s -b "$GR" -o /dev/null -w '%{http_code}' "$BA
 cek "siswa ditolak (403)" "$(curl -s -b "$SW" -o /dev/null -w '%{http_code}' "$BASE/tarik_eguru.php")" "403"
 cek "operator POST juga ditolak (403)" "$(curl -s -b "$OP" -o /dev/null -w '%{http_code}' -d 'x=1' "$BASE/tarik_eguru.php")" "403"
 HAL_SUPER=$(curl -s -b "$SP" -c "$SP" "$BASE/index.php")
-cari "$HAL_SUPER" 'tarik_eguru.php' "menu Tarik Data dari e-GURU tampil pada sidebar Super Admin"
+cari "$HAL_SUPER" 'tarik_eguru' "menu Tarik Data dari e-GURU tampil pada sidebar Super Admin"
 cari "$HAL_SUPER" 'Tarik Data dari e-GURU' "label menu memakai istilah e-GURU"
 HAL_OP=$(curl -s -b "$OP" "$BASE/index.php")
 tidakk "$HAL_OP" 'tarik_eguru.php' "akun operator TIDAK melihat menunya"
@@ -115,8 +115,8 @@ cari "$PILIH" 'Belum ditarik' "lembaga yang pasangannya belum ditarik ditandai B
 cari "$PILIH" 'Belum ada di CBT' "lembaga yang belum dibuat di CBT ditandai"
 cari "$PILIH" 'Tidak ditemukan' "sekolah CBT tanpa pasangan ditandai Tidak ditemukan"
 cari "$PILIH" 'Sekolah/Madrasah CBT yang Belum Ada di e-GURU' "daftar sekolah CBT tanpa pasangan tampil"
-cari "$PILIH" 'tarik_eguru.php?sekolah=' "tombol Buka memuat tautan konteks sekolah"
-cari "$PILIH" 'sekolah.php?eguru_pilih=' "lembaga yang belum ada di CBT diberi jalan membuat sekolahnya"
+cari "$PILIH" 'tarik_eguru?sekolah=' "tombol Buka memuat tautan konteks sekolah"
+cari "$PILIH" 'sekolah?eguru_pilih=' "lembaga yang belum ada di CBT diberi jalan membuat sekolahnya"
 # Seluruh lembaga e-GURU (termasuk yang baru mendaftar) harus muncul pada daftar.
 EG_JUMLAH=$(sqlE "SELECT COUNT(*) FROM sekolah")
 cari "$PILIH" "$EG_JUMLAH lembaga aktif di e-GURU" "jumlah lembaga e-GURU disebut pada ringkasan ($EG_JUMLAH)"
@@ -408,7 +408,7 @@ cari "$TIDAKCOCOK" 'Tidak ada lembaga e-GURU' "pencarian tanpa hasil diberi pesa
 HASILBANYAK=$(curl -s -b "$SP" -c "$SP" "$BASE/sekolah.php?eguru_cari=uji")
 cari "$HASILBANYAK" 'lembaga ditemukan' "pencarian dengan beberapa hasil melaporkan jumlahnya"
 cari "$HASILBANYAK" 'Sudah ada di CBT' "lembaga yang sudah ada di CBT ditandai"
-cari "$HASILBANYAK" 'tarik_eguru.php?sekolah=' "lembaga yang sudah ada diarahkan ke menu Tarik Data"
+cari "$HASILBANYAK" 'tarik_eguru?sekolah=' "lembaga yang sudah ada diarahkan ke menu Tarik Data"
 
 echo "== 17b. Akun pengelola e-GURU: sumber nama/nama pengguna/kata sandi (v1.20.0) =="
 # `eguru_akun_pengelola()` memilih akun OPERATOR lebih dahulu, lalu akun kepala, dan null bila

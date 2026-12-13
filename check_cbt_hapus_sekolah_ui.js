@@ -88,7 +88,7 @@ const luapan = (page) => page.evaluate(() => document.documentElement.scrollWidt
   const jumlahSebelum = await page.locator('.card', { hasText: 'Sekolah/Madrasah Aktif' }).last().locator('tbody tr').count();
   await Promise.all([page.waitForNavigation(), hapus.click()]);
   await page.waitForTimeout(300);
-  benar('alamat memuat ?hapus= (kartu konfirmasi)', /sekolah\.php\?hapus=\d+/.test(page.url()));
+  benar('alamat memuat ?hapus= (kartu konfirmasi)', /sekolah\?hapus=\d+/.test(page.url()));
   const kartu = page.locator('#hapusSekolah');
   cek('kartu konfirmasi tampil tepat satu', await kartu.count(), 1);
   benar('kartu konfirmasi terlihat', await kartu.isVisible());

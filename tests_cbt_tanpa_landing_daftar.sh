@@ -51,7 +51,7 @@ if [ -z "${1:-}" ]; then
   EGURU_DB_FILE="$EGDB" php -d extension=pdo -d extension=pdo_sqlite "$KERJA/fixture_eguru_uji.php" >/dev/null
   LOG="/tmp/cbt_tanpa_landing_srv_$$.log"
   EGURU_DB_FILE="$EGDB" CBT_DB_FILE="$KERJA/data/cbt.sqlite" \
-    php -d extension=pdo -d extension=pdo_sqlite -S "127.0.0.1:$PORT" -t "$KERJA" > "$LOG" 2>&1 &
+    php -d extension=pdo -d extension=pdo_sqlite -S "127.0.0.1:$PORT" -t "$KERJA" "$DIR/../cbt_router.php" > "$LOG" 2>&1 &
   SRV_PID=$!
   for _i in $(seq 1 25); do
     curl -s -o /dev/null "http://127.0.0.1:$PORT/login.php" && break
@@ -97,13 +97,13 @@ $st=$p->prepare("SELECT password FROM users WHERE username = ?"); $st->execute([
 $h=(string) $st->fetchColumn(); echo $h !== "" && password_verify(getenv("S"), $h) ? "ya" : "tidak";'; }
 
 echo "== A. Halaman landing & pendaftaran benar-benar DIHAPUS =="
+# Sejak ALAMAT RAPI (v1.37.0) server menyerahkan jalur yang BUKAN berkas nyata ke `index.php`
+# (pintu depan) — persis perilaku server produksi, yang juga menjawab 302 ke halaman masuk untuk
+# `…/cbt/landing.php` (dulu 404 hanya karena `php -S` tanpa router). Yang penting: halaman itu
+# TIDAK dilayani lagi (bukan 200) dan berkasnya memang sudah tidak ada di folder aplikasi.
 for hal in landing.php daftar.php pendaftaran.php inc/landing.php; do
   H=$(curl -s -o /dev/null -w '%{http_code}' "$BASE/$hal")
-  if [ "$hal" = "inc/landing.php" ]; then
-    cek "berkas $hal tidak dapat diakses (404/403)" "$([ "$H" = "404" ] || [ "$H" = "403" ] && echo hilang)" "hilang"
-  else
-    cek "halaman $hal sudah tidak ada (404)" "$H" "404"
-  fi
+  cek "halaman $hal tidak dilayani lagi (302 ke halaman masuk)" "$H" "302"
 done
 test -f "$DIR/landing.php" && no "berkas landing.php masih ada di folder aplikasi" || ok "berkas landing.php tidak ada di folder aplikasi"
 test -f "$DIR/daftar.php" && no "berkas daftar.php masih ada di folder aplikasi" || ok "berkas daftar.php tidak ada di folder aplikasi"

@@ -117,7 +117,7 @@ async function masuk(page, user, sandi) {
   console.log('== 6. Saringan tidak merusak tombol aksi lembaga ==');
   await page.goto(BASE + '/tarik_eguru.php?cari=' + encodeURIComponent('uji cbt'));
   cek('lembaga berpasangan ditemukan lewat pencarian', await baris(page), 1);
-  benar('tombol Buka tetap tersedia', await page.isVisible('#tblEguru a[href^="tarik_eguru.php?sekolah="]'));
+  benar('tombol Buka tetap tersedia', await page.isVisible('#tblEguru a[href^="tarik_eguru?sekolah="]'));
 
   console.log('== 7. Kerapian layar (desktop & HP) ==');
   for (const [lebar, nama] of [[1440, 'desktop'], [390, 'HP']]) {

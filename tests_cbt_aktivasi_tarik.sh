@@ -56,7 +56,7 @@ if [ -z "$BASE" ]; then
   DB="$KERJA/data/cbt.sqlite"
   # Server UJI (salinan /tmp) — selalu memakai basis data e-GURU uji yang punya kolom aktivasi.
   EGURU_DB_FILE="$EGDB" CBT_DB_FILE="$DB" php -d extension=pdo -d extension=pdo_sqlite \
-    -S "127.0.0.1:$PORT" -t "$KERJA" > "/tmp/cbt_aktif_srv_$$.log" 2>&1 &
+    -S "127.0.0.1:$PORT" -t "$KERJA" "$DIR/../cbt_router.php" > "/tmp/cbt_aktif_srv_$$.log" 2>&1 &
   SRV_PID=$!
   for _i in $(seq 1 25); do curl -s -o /dev/null "$BASE/login.php" && break; sleep 0.4; done
   bersihkan(){ [ -n "$SRV_PID" ] && kill "$SRV_PID" 2>/dev/null; rm -rf "$KERJA" "$EGDIR"; }
@@ -156,7 +156,7 @@ tidakk "$HAL" 'MA Formulir Saran Uji' "lembaga yang masa aktifnya sudah BERAKHIR
 tidakk "$HAL" 'MA Nonaktif Uji' "lembaga NONAKTIF di e-GURU tidak tampil"
 tidakk "$HAL" 'MA Belum Disetujui Uji' "lembaga yang BELUM DISETUJUI di e-GURU tidak tampil"
 cek "hanya 2 tombol aksi (2 lembaga tampil)" \
-  "$(printf '%s' "$HAL" | grep -o 'tarik_eguru.php?sekolah=[0-9]*\|sekolah.php?eguru_pilih=[0-9]*' | wc -l)" "2"
+  "$(printf '%s' "$HAL" | grep -o 'tarik_eguru?sekolah=[0-9]*\|sekolah?eguru_pilih=[0-9]*' | wc -l)" "2"
 
 echo "== 4. Pil ringkasan & keterangan jumlah yang disembunyikan =="
 cari "$HAL" '2 lembaga aktif di e-GURU' "pil ringkasan menghitung lembaga AKTIF saja (2)"
@@ -228,7 +228,7 @@ cari "$(cat "$DIR/tarik_eguru.php")" 'if (eguru_kolom_aktivasi())' \
   "halaman tidak mencetak kotak keterangan bila kolom aktivasi belum ada"
 
 echo "== 8. Lembaga aktif tetap dapat dibuka & datanya ditarik =="
-SID=$(printf '%s' "$HAL" | grep -o 'tarik_eguru.php?sekolah=[0-9]*' | head -1 | sed 's/.*=//')
+SID=$(printf '%s' "$HAL" | grep -o 'tarik_eguru?sekolah=[0-9]*' | head -1 | sed 's/.*=//')
 if [ -n "$SID" ]; then
   cek "pindah konteks sekolah (302)" \
     "$(curl -s -b "$SP" -c "$SP" -o /dev/null -w '%{http_code}' "$BASE/tarik_eguru.php?sekolah=$SID")" "302"

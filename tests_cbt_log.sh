@@ -42,7 +42,7 @@ if [ -z "${1:-}" ]; then
   rm -f "$KERJA"/data/cbt.sqlite* "$KERJA"/data/.schema_ok
   mkdir -p "$KERJA/data/sessions"; chmod 777 "$KERJA/data" "$KERJA/data/sessions" 2>/dev/null || true
   CBT_DB_FILE="$KERJA/data/cbt.sqlite" php -d extension=pdo -d extension=pdo_sqlite "$KERJA/fixture_cbt.php" >/dev/null
-  php -d extension=pdo -d extension=pdo_sqlite -S "127.0.0.1:$PORT" -t "$KERJA" > "/tmp/cbt_log_srv_$$.log" 2>&1 &
+  php -d extension=pdo -d extension=pdo_sqlite -S "127.0.0.1:$PORT" -t "$KERJA" "$DIR/../cbt_router.php" > "/tmp/cbt_log_srv_$$.log" 2>&1 &
   SRV_PID=$!
   for _i in $(seq 1 25); do
     curl -s -o /dev/null "http://127.0.0.1:$PORT/login.php" && break
@@ -91,8 +91,11 @@ echo "== 1. Skema v10 & versi aplikasi =="
 curl -s -o /dev/null "$BASE/login.php"
 cari "$(php -d extension=pdo -d extension=pdo_sqlite -r '$p=new PDO("sqlite:'"$DB"'"); echo implode(" ", array_column($p->query("SELECT name FROM sqlite_master WHERE type=\"table\"")->fetchAll(), "name"));')" "log_aktivitas" "tabel log_aktivitas dibuat"
 cari "$(php -d extension=pdo -d extension=pdo_sqlite -r '$p=new PDO("sqlite:'"$DB"'"); echo implode(" ", array_column($p->query("SELECT name FROM sqlite_master WHERE type=\"table\"")->fetchAll(), "name"));')" "sesi_aktif" "tabel sesi_aktif dibuat"
-cek "SCHEMA_VERSION = 10" "$(grep -o "SCHEMA_VERSION = '[0-9]*'" "$DIR/inc/db.php" | tr -dc '0-9')" "10"
-cari "$(grep -o "APP_VERSION', '[0-9.]*'" "$DIR/inc/config.php")" "1.25.0" "APP_VERSION 1.25.0"
+# Versi MINIMAL, bukan angka mati: setiap perbaikan wajib menaikkan APP_VERSION (dan skema bisa
+# naik lagi), jadi uji ini tidak boleh gagal hanya karena versinya sudah bertambah.
+cek "SCHEMA_VERSION minimal 10" "$(php -r 'require "'"$DIR"'/inc/db.php"; exit((int) SCHEMA_VERSION >= 10 ? 0 : 1);' && echo ya)" "ya"
+VERAPP=$(grep -o "APP_VERSION', '[0-9.]*'" "$DIR/inc/config.php" | grep -o "[0-9][0-9.]*")
+cek "APP_VERSION minimal 1.25.0 (dapat: $VERAPP)" "$(php -r 'exit(version_compare("'"$VERAPP"'", "1.25.0", ">=") ? 0 : 1);' && echo ya)" "ya"
 kolom(){ php -d extension=pdo -d extension=pdo_sqlite -r '
 $p=new PDO("sqlite:'"$DB"'"); echo implode(" ", array_column($p->query("PRAGMA table_info('"$1"')")->fetchAll(), "name"));'; }
 KOL_LOG=$(kolom log_aktivitas); KOL_SESI=$(kolom sesi_aktif)
@@ -128,7 +131,7 @@ cari "$H" 'id="tblRiwayat"' "tabel riwayat"
 cari "$H" 'id="cardBersih"' "kartu bersihkan riwayat"
 cari "$H" 'id="tblBersih"' "tabel pratinjau pembersihan"
 cari "$H" 'id="ringkasLog"' "kartu ringkasan"
-cari "$H" 'href="log.php"' "menu Log Aktivitas pada sidebar"
+cari "$H" 'href="log"' "menu Log Aktivitas pada sidebar"
 cari "$H" "Super Admin" "riwayat masuk tampil"
 cari "$H" "Gagal masuk" "gagal masuk tampil"
 cari "$H" "SELURUH riwayat" "pilihan SELURUH riwayat tersedia"
@@ -291,7 +294,7 @@ tidak "$(cat "$DIR/log.php")" 'action="/' "log.php tanpa tautan absolut"
 tidak "$(cat "$DIR/log.php")" 'href="/' "log.php tanpa href absolut"
 cari "$(cat "$DIR/assets/style.css")" ".baris-paginasi" "gaya paginasi ada di assets/style.css"
 cek "tanpa login halaman log dialihkan" "$(curl -s -o /dev/null -w '%{http_code}' "$BASE/log.php")" "302"
-cari "$(ambil "$JS" log.php)" "assets/style.css?v=1.25.0" "versi aset mengikuti APP_VERSION"
+cari "$(ambil "$JS" log.php)" "assets/style.css?v=$VERAPP" "versi aset mengikuti APP_VERSION ($VERAPP)"
 
 echo "== 12. Batas riwayat gagal (2000 baris) =="
 php -d extension=pdo -d extension=pdo_sqlite -r '

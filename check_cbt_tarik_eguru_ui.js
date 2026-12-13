@@ -44,10 +44,10 @@ async function masuk(page, user, sandi) {
 
   console.log('== 1. Menu & halaman pemilih (Super Admin) ==');
   await masuk(page, 'admin', 'admin123');
-  const menuAda = await page.isVisible('a.nav-item[href="tarik_eguru.php"]');
+  const menuAda = await page.isVisible('a.nav-item[href="tarik_eguru"]');
   benar('menu "Tarik Data dari e-GURU" tampil di sidebar', menuAda);
   if (menuAda) {
-    await Promise.all([page.waitForNavigation(), page.click('a.nav-item[href="tarik_eguru.php"]')]);
+    await Promise.all([page.waitForNavigation(), page.click('a.nav-item[href="tarik_eguru"]')]);
   } else {
     await page.goto(BASE + '/tarik_eguru.php');
   }
@@ -71,8 +71,8 @@ async function masuk(page, user, sandi) {
   benar('daftar pemilih tanpa luapan mendatar (desktop)', luapan <= 1);
 
   console.log('== 2. Buka konteks sekolah & tarik data ==');
-  await Promise.all([page.waitForNavigation(), page.click('a.btn-utama[href^="tarik_eguru.php?sekolah="]')]);
-  benar('berpindah ke halaman penarikan sekolah', page.url().includes('tarik_eguru.php'));
+  await Promise.all([page.waitForNavigation(), page.click('a.btn-utama[href^="tarik_eguru?sekolah="]')]);
+  benar('berpindah ke halaman penarikan sekolah', page.url().includes('/tarik_eguru'));
   const isi = await page.content();
   benar('lembaga e-GURU yang cocok diumumkan', isi.includes('Lembaga cocok'));
   benar('nama lembaga e-GURU ditampilkan', isi.includes('MA. Uji CBT'));

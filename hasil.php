@@ -70,7 +70,8 @@ page_top('Hasil & Analisis');
   </div>
   <div class="table-wrap">
     <table class="tbl">
-      <thead><tr><th>No</th><th>Ujian</th><th>Mata Pelajaran</th><th class="center">Soal</th>
+      <thead><tr><th>No</th><th>Ujian</th><th>Mata Pelajaran</th>
+        <th class="center">Soal</th><th>Kelas</th>
         <th class="center">Peserta</th><th class="center">Rata-rata</th><th class="center">Tertinggi</th>
         <th class="center">Terendah</th><th class="center">Tuntas</th><th class="kanan">Aksi</th></tr></thead>
       <tbody>
@@ -82,6 +83,7 @@ page_top('Hasil & Analisis');
           </small></td>
           <td><?= e((string) ($r['mapel'] ?: '-')) ?></td>
           <td class="center"><?= (int) $r['jumlah_soal'] ?></td>
+          <td><?= e(ujian_kelas_teks((int) $r['id'])) ?></td>
           <td class="center"><?= (int) $r['peserta'] ?></td>
           <td class="center"><b><?= $r['peserta'] ? r1($r['rata']) : '-' ?></b></td>
           <td class="center"><?= $r['peserta'] ? r1($r['maks']) : '-' ?></td>
@@ -94,7 +96,7 @@ page_top('Hasil & Analisis');
         </tr>
       <?php endforeach; ?>
       <?php if (!$daftar): ?>
-        <tr><td colspan="10" class="kosong"><b>Belum ada ujian.</b>Buat ujian lebih dahulu pada menu Ujian &amp; Soal.</td></tr>
+        <tr><td colspan="11" class="kosong"><b>Belum ada ujian.</b>Buat ujian lebih dahulu pada menu Ujian &amp; Soal.</td></tr>
       <?php endif; ?>
       </tbody>
     </table>

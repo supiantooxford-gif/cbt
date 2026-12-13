@@ -181,9 +181,9 @@ async function masuk(page, user, sandi) {
   console.log('== 9. Halaman Ubah Soal juga memuat tombol ==');
   await page.setViewportSize({ width: 1440, height: 900 });
   const idSoal = await page.evaluate(async (uj) => {
-    const r = await fetch('ujian_edit.php?id=' + uj);
+    const r = await fetch('ujian_edit?id=' + uj);
     const t = await r.text();
-    const m = t.match(/soal_edit\.php\?ujian=\d+&id=(\d+)/);
+    const m = t.match(/soal_edit\?ujian=\d+&id=(\d+)/);
     return m ? m[1] : '';
   }, idUjian);
   benar('id soal terbaca dari daftar soal', !!idSoal);

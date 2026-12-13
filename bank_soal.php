@@ -23,6 +23,7 @@ if (!is_guru() && !is_operator() && !is_super()) {
 $f = bank_saring();
 $fMapel = (int) $f['mapel'];
 $fUjian = (int) $f['ujian'];
+$fKelas = (int) $f['kelas'];
 $fJenis = (string) $f['jenis'];
 $fGuru = (int) $f['guru'];
 $fGambar = (string) $f['gambar'];
@@ -48,7 +49,7 @@ $ujianList = all('SELECT uj.id, uj.judul, m.nama AS mapel FROM ujian uj
 
 /** Tautan saringan yang sedang aktif (dipakai tombol unduh & cetak). */
 $qSaring = array_filter([
-    'mapel' => $fMapel, 'ujian' => $fUjian, 'jenis' => $fJenis, 'guru' => $fGuru,
+    'mapel' => $fMapel, 'ujian' => $fUjian, 'kelas' => $fKelas, 'jenis' => $fJenis, 'guru' => $fGuru,
     'gambar' => $fGambar, 'cari' => $cari,
 ]);
 
@@ -80,6 +81,11 @@ page_top('Bank Soal');
     <form method="get" class="form-grid f4" style="align-items:end">
       <div class="field"><label>Cari Pertanyaan / Pembahasan</label>
         <input type="text" name="cari" value="<?= e($cari) ?>"></div>
+      <div class="field"><label>Kelas</label>
+        <select name="kelas"><option value="0">- semua -</option>
+          <?php foreach (kelas_list() as $k): ?>
+            <option value="<?= (int) $k['id'] ?>"<?= $fKelas === (int) $k['id'] ? ' selected' : '' ?>><?= e($k['nama']) ?></option>
+          <?php endforeach; ?></select></div>
       <div class="field"><label>Mata Pelajaran</label>
         <select name="mapel"><option value="0">- semua -</option>
           <?php foreach (mapel_list() as $m): ?>

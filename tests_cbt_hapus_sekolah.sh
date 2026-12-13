@@ -43,7 +43,7 @@ if [ -z "${1:-}" ]; then
   mkdir -p "$KERJA/data/sessions"; chmod 777 "$KERJA/data" "$KERJA/data/sessions" 2>/dev/null || true
   CBT_DB_FILE="$KERJA/data/cbt.sqlite" php -d extension=pdo -d extension=pdo_sqlite "$KERJA/fixture_cbt.php" >/dev/null
   LOG="/tmp/cbt_hapus_srv_$$.log"
-  php -d extension=pdo -d extension=pdo_sqlite -S "127.0.0.1:$PORT" -t "$KERJA" > "$LOG" 2>&1 &
+  php -d extension=pdo -d extension=pdo_sqlite -S "127.0.0.1:$PORT" -t "$KERJA" "$DIR/../cbt_router.php" > "$LOG" 2>&1 &
   SRV_PID=$!
   for _i in $(seq 1 25); do
     curl -s -o /dev/null "http://127.0.0.1:$PORT/login.php" && break
@@ -87,15 +87,15 @@ HAL=$(curl -s -b "$JS" -c "$JS" "$BASE/sekolah.php")
 cari "$HAL" "Sekolah/Madrasah Aktif" "tabel Sekolah/Madrasah Aktif tampil"
 JUMLAH_AKTIF=$(sql "SELECT COUNT(*) FROM sekolah WHERE aktif=1")
 cek "jumlah tombol Hapus pada tabel aktif = jumlah sekolah aktif" \
-  "$(hitung "$HAL" 'sekolah\.php?hapus=')" "$JUMLAH_AKTIF"
-cari "$HAL" 'href="sekolah.php?hapus=[0-9]*"' "tombol Hapus menuju kartu konfirmasi"
-tidakk "$HAL" 'sekolah.php?hapus=[0-9]*#hapusSekolah' "tautan hapus tidak memakai fragmen (menjaga autofocus)"
+  "$(hitung "$HAL" 'sekolah[?]hapus=')" "$JUMLAH_AKTIF"
+cari "$HAL" 'href="sekolah?hapus=[0-9]*"' "tombol Hapus menuju kartu konfirmasi"
+tidakk "$HAL" 'sekolah?hapus=[0-9]*#hapusSekolah' "tautan hapus tidak memakai fragmen (menjaga autofocus)"
 cari "$HAL" 'title="Hapus sekolah ini (perlu konfirmasi)"' "tombol Hapus punya keterangan"
 cari "$HAL" ">Hapus</a>" "label tombol berbunyi Hapus"
 cari "$HAL" "btn-bahaya" "tombol memakai gaya bahaya (merah)"
 # Tombol Hapus berada pada kolom Aksi (satu baris dengan tombol Masuk & Ubah)
-cari "$HAL" 'btn-utama" href="sekolah.php?masuk=' "tombol Masuk tetap ada"
-tidakk "$HAL" 'sekolah.php?hapus=0' "tidak ada tautan hapus dengan id 0"
+cari "$HAL" 'btn-utama" href="sekolah?masuk=' "tombol Masuk tetap ada"
+tidakk "$HAL" 'sekolah?hapus=0' "tidak ada tautan hapus dengan id 0"
 
 echo "== 2. Tombol TIDAK menghapus langsung: membuka kartu konfirmasi =="
 # Fixture hanya menyiapkan SATU sekolah; penghapusan punya penjaga "sekolah terakhir tidak boleh

@@ -56,7 +56,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             ['selesai', date('Y-m-d H:i:s'), $sesiId]);
         sesi_hitung($sesiId);
     }
-    echo json_encode(['ok' => true, 'lanjut' => 'selesai.php?sesi=' . $sesiId]);
+    echo json_encode(['ok' => true, 'lanjut' => tautan_rapi('selesai.php?sesi=' . $sesiId)]);
     exit;
 }
 

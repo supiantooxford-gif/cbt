@@ -22,20 +22,69 @@
  *     pemilik). Sekarang kartu dipecah menjadi **lembar A4 tetap** (`array_chunk` 8 kartu →
  *     `.ku-lembar` 210 × 296 mm + `page-break-after`), jadi batas halaman SELALU jatuh di antara
  *     dua lembar — mustahil membelah kartu.
- *  2. DESAIN diganti mengikuti contoh baru yang diunggah: pita **biru navy** + gelombang biru muda
- *     di tepi atas & bawah, logo + nama lembaga + judul besar "KARTU PESERTA UJIAN" + subjudul
- *     semester/tahun ajaran, **foto bulat**, dan isian **label : nilai bergaris titik-titik**.
- *     ISINYA tetap sama (Nama, Jenis Kelamin, Kelas, Akun, Password) + barcode QR.
+ *  2. DESAIN diganti mengikuti contoh yang diunggah pemilik.
+ *
+ * v1.36.0 (permintaan pemilik — contoh desain baru diunggah): *"Desain kartu ujian buat seperti
+ * contoh tapi isi tetap sama seperti sekarang (jangan dirubah). Hanya desain kartu yang dirubah
+ * seperti contoh."* Keputusan pemilik pada pertanyaan lanjutan:
+ *  - **tetap 8 kartu per lembar A4 potrait (90 × 62 mm)** — desain contoh DIPERKECIL, hemat kertas;
+ *  - **warna PERSIS contoh**: pita **kuning `#F6CE43`** (segi miring di kiri) + **tosca `#3E97AC`**,
+ *    judul kartu tosca `#2C8299`;
+ *  - pita kanan atas tetap berbunyi **"Semester … Tahun Ajaran …"** (bukan "Ujian Akhir Semester").
+ * Bentuk baru: pita kuning-tosca di tepi ATAS & BAWAH, logo + nama lembaga + alamat pada bagian
+ * kuning, baris semester/tahun ajaran (putih) pada bagian tosca, **foto persegi bersudut bulat
+ * berbingkai tosca**, judul besar "KARTU PESERTA UJIAN" tosca, dan isian **label : nilai** dengan
+ * garis bawah **padat**. ISINYA tetap sama (Nama, Jenis Kelamin, Kelas, Akun, Password) + barcode QR.
  */
 declare(strict_types=1);
 require_once __DIR__ . '/inc/init.php';
 require_once __DIR__ . '/inc/cetak.php';
 require_once __DIR__ . '/inc/qr.php';   // pembuat barcode QR data siswa — v1.28.0
+require_once __DIR__ . '/inc/eguru.php'; // pas foto siswa dari e-GURU — v1.38.0
 
 require_operator();
 
 /** Kartu per lembar A4 potrait: 2 kolom × 4 baris = 8 kartu (90 × 62 mm). */
 const KARTU_PER_LEMBAR = 8;
+
+// ---------------------------------------------------------------- AMBIL PAS FOTO DARI e-GURU
+// v1.38.0 — permintaan pemilik (kotak merah pada bilah atas lembar kartu): *"tambahkan fitur
+// tambahkan pas foto. Pas foto diambil dari pas foto siswa yang diunggah di akun e-Guru
+// masing-masing lembaga."* Tombol di bilah atas menjalankan `eguru_pasfoto_tarik()` untuk
+// sekolah dalam konteks, lalu halaman ini dimuat ulang supaya foto langsung terlihat pada
+// kartu. Satu sumber aturan ada di `inc/eguru.php` — jangan menyalin logikanya di halaman.
+$saringGet = array_filter([
+    'kelas' => (int) ($_GET['kelas'] ?? 0) > 0 ? (int) $_GET['kelas'] : '',
+    'cari'  => teks($_GET['cari'] ?? '', 60),
+], static fn($v) => $v !== '' && $v !== 0);
+$saringQs = http_build_query($saringGet);
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['aksi'] ?? '') === 'foto') {
+    csrf_guard();
+    $foto = eguru_pasfoto_tarik(sekolah_id());
+    if (!empty($foto['galat'])) {
+        flash('Pas foto tidak dapat diambil: ' . (string) $foto['galat'], 'err');
+    } elseif ((int) $foto['diperbarui'] > 0) {
+        flash((int) $foto['diperbarui'] . ' pas foto siswa diperbarui dari e-GURU ('
+            . (string) $foto['lembaga'] . ').', 'ok');
+    } else {
+        $ket = (int) $foto['foto_eguru'] . ' siswa di e-GURU sudah punya pas foto';
+        if ((int) $foto['sama'] > 0) {
+            $ket .= ', ' . (int) $foto['sama'] . ' di antaranya sudah sama dengan data CBT';
+        }
+        if ((int) $foto['tanpa_pasangan'] > 0) {
+            $ket .= '; ' . (int) $foto['tanpa_pasangan'] . ' siswa berfoto belum punya pasangan di CBT';
+        }
+        if ((int) $foto['foto_eguru'] === 0) {
+            $ket = 'Belum ada siswa di e-GURU lembaga ini yang mengunggah pas foto';
+        }
+        flash('Tidak ada pas foto baru — ' . $ket
+            . '. Pas foto diunggah pada akun e-GURU masing-masing lembaga (Data Siswa).', 'warn');
+    }
+    redirect('cetak_kartu_ujian.php' . ($saringQs !== '' ? '?' . $saringQs : ''));
+}
+
+$notices = flash_take();
 
 $fKelas = (int) ($_GET['kelas'] ?? 0);
 $cari = teks($_GET['cari'] ?? '', 60);
@@ -84,8 +133,8 @@ if ($adaSandi === 0) {
 }
 
 /**
- * Satu baris isian kartu: `Nama        : Ahmad Fauzi` dengan garis titik-titik mengisi sisa lebar
- * (pola contoh desain pemilik).
+ * Satu baris isian kartu: `Nama        : Ahmad Fauzi` dengan garis bawah padat mengisi sisa lebar
+ * (pola contoh desain pemilik v1.36.0).
  */
 function kartu_isian(string $label, string $nilai, string $kelasNilai = ''): string
 {
@@ -96,7 +145,7 @@ function kartu_isian(string $label, string $nilai, string $kelasNilai = ''): str
         . e($isi) . '</span></div>';
 }
 
-/** Huruf awal nama (1–2 huruf) untuk foto bulat bila siswa belum punya foto. */
+/** Huruf awal nama (1–2 huruf) untuk kotak foto bila siswa belum punya foto. */
 function kartu_awalan(string $nama): string
 {
     $kata = preg_split('/\s+/', trim($nama)) ?: [];
@@ -114,30 +163,26 @@ function kartu_awalan(string $nama): string
 // Subjudul kepala kartu: "Semester Ganjil Tahun Ajaran 2025/2026" (dari Pengaturan).
 $subKepala = 'Semester ' . setting('semester', '-') . ' Tahun Ajaran ' . setting('tahun_ajaran', '-');
 $logoKartu = trim((string) setting('logo'));
+// Baris kecil di bawah nama lembaga (bagian kuning) — alamat lembaga; bila kosong memakai NPSN
+// (pola contoh desain pemilik yang mencantumkan alamat di bawah nama lembaga).
+$alamatKartu = trim((string) setting('alamat', ''));
+if ($alamatKartu === '') {
+    $npsnKartu = trim((string) setting('npsn', ''));
+    $alamatKartu = $npsnKartu !== '' ? 'NPSN ' . $npsnKartu : '';
+}
 
 // 🚨 Lembar A4 dipotong EKSPLISIT per 8 kartu — batas halaman tidak boleh membelah kartu.
 $lembar = array_chunk($daftar, KARTU_PER_LEMBAR);
 
-/** Ornamen gelombang (SVG) tepi atas kartu — biru navy + aksen biru muda. */
-function kartu_gel_atas(): string
-{
-    return '<svg class="ku-gel ku-gel-atas" viewBox="0 0 90 9" preserveAspectRatio="none"'
-        . ' aria-hidden="true" focusable="false">'
-        . '<path fill="#16265c" d="M0 0h90v4.7c-15 2.7-28 .2-42-1.5C35 1.9 21 1.5 8 3.9 5 4.5 2.4 5.2 0 6Z"/>'
-        . '<path fill="#a9c6e8" d="M57 0h33v3.2c-9 1.1-18 .3-26-.9L57 1.2Z"/>'
-        . '<path fill="#cfe0f3" d="M0 0h19c-3.6 1.7-8.4 2.8-13.2 3.1L0 3.3Z"/>'
-        . '</svg>';
+// Keadaan pas foto (v1.38.0): berapa kartu yang sudah memakai pas foto siswa dari e-GURU dan
+// berapa yang masih memakai huruf awal nama. Hanya untuk keterangan di layar — tidak tercetak.
+$kartuBerfoto = 0;
+foreach ($daftar as $r) {
+    if (eguru_pasfoto_url($r['foto'] ?? null) !== null) {
+        $kartuBerfoto++;
+    }
 }
-
-/** Ornamen gelombang tepi bawah kartu. */
-function kartu_gel_bawah(): string
-{
-    return '<svg class="ku-gel ku-gel-bawah" viewBox="0 0 90 9" preserveAspectRatio="none"'
-        . ' aria-hidden="true" focusable="false">'
-        . '<path fill="#16265c" d="M0 9V4.1c8 2.3 21 2.3 33 1.3 14-1.2 25-2.5 39-.9 6.6.9 12 1.7 18 2.6V9Z"/>'
-        . '<path fill="#9fbce0" opacity=".9" d="M0 9V6.5c10 1.7 22 1.9 34 1.1 14-1 26-1.8 37-.5 6.6.8 12.4 1.3 19 1.8V9Z"/>'
-        . '</svg>';
-}
+$kartuTanpaFoto = count($daftar) - $kartuBerfoto;
 ?><!DOCTYPE html>
 <html lang="id">
 <head>
@@ -146,11 +191,15 @@ function kartu_gel_bawah(): string
 <link rel="stylesheet" href="assets/style.css?v=<?= e(APP_VERSION) ?>">
 <style>
 /* ==================================================================================
-   KARTU PESERTA UJIAN — v1.29.0
-   Desain: pita biru navy + gelombang biru muda (atas & bawah), logo + nama lembaga,
-   judul besar "KARTU PESERTA UJIAN", subjudul semester/tahun ajaran, FOTO BULAT,
-   isian "label : nilai" bergaris titik-titik, dan barcode QR data siswa di kanan bawah.
-   Ukuran TETAP 90 x 62 mm — 8 kartu per lembar A4 potrait.
+   KARTU PESERTA UJIAN — v1.36.0
+   Desain mengikuti contoh yang diunggah pemilik (diperkecil ke 90 x 62 mm):
+     - pita KUNING (#F6CE43, bersegi miring di kiri) + TOSCA (#3E97AC) di tepi ATAS & BAWAH;
+     - logo + nama lembaga + alamat pada bagian kuning, "Semester ... Tahun Ajaran ..."
+       (putih) pada bagian tosca;
+     - FOTO persegi bersudut bulat berbingkai tosca + barcode QR data siswa di bawahnya;
+     - judul besar "KARTU PESERTA UJIAN" berwarna TOSCA;
+     - isian "label : nilai" dengan garis bawah PADAT.
+   Ukuran TETAP 90 x 62 mm — 8 kartu per lembar A4 potrait (keputusan pemilik).
    🚨 Setiap lembar (`.ku-lembar`) berukuran A4 TETAP dengan `page-break-after`, jadi
    batas halaman selalu jatuh DI ANTARA dua lembar — kartu tidak pernah terbelah.
    ================================================================================== */
@@ -167,55 +216,68 @@ function kartu_gel_bawah(): string
 /* ---- kartu ---- */
 .ku-kartu{position:relative;width:90mm;height:62mm;background:#fff;border:.25mm solid #cbd8ea;
   border-radius:2.6mm;overflow:hidden;display:block;font-family:inherit}
-.ku-gel{position:absolute;left:0;width:100%;height:9mm;pointer-events:none;z-index:0}
-.ku-gel-atas{top:0}
-.ku-gel-bawah{bottom:0}
 
-.ku-dalam{position:relative;z-index:2;display:flex;flex-direction:column;height:100%;
-  padding:1mm 3mm 1mm}
+/* ---- pita kuning + tosca (atas & bawah) ---- */
+.ku-pita{position:absolute;left:0;right:0;pointer-events:none;z-index:0;background:#3E97AC}
+.ku-pita-atas{top:0;height:9mm}
+.ku-pita-bawah{bottom:0;height:4.8mm}
+/* bagian kuning bersegi miring (pola contoh pemilik) */
+.ku-pita::before{content:'';position:absolute;top:0;bottom:0;left:0;background:#F6CE43}
+.ku-pita-atas::before{width:66%;clip-path:polygon(0 0,84% 0,100% 100%,0 100%)}
+.ku-pita-bawah::before{width:34%;clip-path:polygon(0 0,100% 0,88% 100%,0 100%)}
 
-/* ---- kepala: logo + nama lembaga + judul + subjudul ---- */
-.ku-kepala{flex:0 0 auto;display:flex;align-items:center;gap:2mm;margin-top:6.2mm}
-.ku-logo{flex:0 0 auto;width:8.4mm;height:8.4mm;object-fit:contain}
+.ku-dalam{position:relative;z-index:2;display:flex;flex-direction:column;height:100%}
+
+/* ---- kepala: logo + nama lembaga + alamat (kuning), semester/tahun ajaran (tosca) ---- */
+.ku-kepala{flex:0 0 9mm;display:flex;align-items:center;gap:1.5mm;padding:0 3mm;overflow:hidden}
+.ku-logo{flex:0 0 auto;width:7.4mm;height:7.4mm;object-fit:contain}
 .ku-logo-kosong{display:none}
-.ku-kepala-teks{flex:1;min-width:0;line-height:1.06}
-.ku-sekolah{display:block;font-size:5.1pt;font-weight:700;color:#16265c;letter-spacing:.01em;
+.ku-kepala-teks{flex:0 1 auto;min-width:0;max-width:40mm;line-height:1.1}
+.ku-sekolah{display:block;font-size:5.4pt;font-weight:800;color:#14263f;letter-spacing:.005em;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ku-judul-kartu{display:block;font-size:8.6pt;font-weight:800;color:#16265c;letter-spacing:-.01em;
-  line-height:1.08;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ku-sub{display:block;font-size:4.9pt;color:#3c4a68;margin-top:.3mm;
+.ku-alamat{display:block;font-size:4pt;color:#33475e;margin-top:.15mm;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ku-kepala-ujian{flex:0 1 auto;max-width:46%;margin-left:auto;font-size:4.4pt;color:#fff;
+  text-align:right;line-height:1.16;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
-/* ---- badan: foto BULAT (kiri) + isian (kanan) ---- */
-.ku-badan{flex:0 0 auto;display:flex;align-items:flex-start;gap:2.8mm;margin-top:1.2mm}
-.ku-foto{flex:0 0 20mm;width:20mm;height:20mm;border-radius:50%;overflow:hidden;background:#eef3fb;
-  border:.55mm solid #16265c;display:flex;align-items:center;justify-content:center;
-  box-shadow:0 0 0 .5mm #cfe0f3}
+/* ---- badan: foto + QR (kiri), judul + isian (kanan) ---- */
+.ku-badan{flex:1;min-height:0;display:flex;align-items:flex-start;gap:2.8mm;padding:1.6mm 3mm 5.6mm}
+.ku-kiri{flex:0 0 21mm;display:flex;flex-direction:column;height:100%}
+.ku-foto{flex:0 0 auto;width:21mm;height:29mm;border-radius:2.2mm;overflow:hidden;background:#eef3f6;
+  border:.85mm solid #3E97AC;display:flex;align-items:center;justify-content:center}
 .ku-foto img{width:100%;height:100%;object-fit:cover;display:block}
-.ku-foto-awal{font-size:13pt;font-weight:800;color:#16265c;letter-spacing:.03em}
-.ku-kolom{flex:1;min-width:0;display:flex;flex-direction:column;gap:.55mm}
-.ku-isian{display:flex;align-items:baseline;font-size:6.1pt;line-height:1.05;height:4.5mm;
+.ku-foto-awal{font-size:13pt;font-weight:800;color:#3E97AC;letter-spacing:.03em}
+.ku-qr-kotak{flex:0 0 auto;width:12mm;height:12mm;margin-top:auto;background:#fff;
+  border:.2mm solid #d7e2e8;border-radius:1mm;padding:.25mm}
+.ku-qr-kotak svg{width:100%;height:100%;display:block}
+.ku-kanan{flex:1;min-width:0;display:flex;flex-direction:column;padding-top:.4mm}
+.ku-judul-kartu{display:block;font-size:9pt;font-weight:800;color:#2C8299;letter-spacing:.03em;
+  line-height:1.02;margin-bottom:1.2mm;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ku-isian{display:flex;align-items:baseline;font-size:6.3pt;line-height:1.05;height:7.1mm;
   flex:0 0 auto}
-.ku-isian .ku-l{flex:0 0 15.5mm;color:#22314f;white-space:nowrap}
-.ku-isian .ku-p{flex:0 0 2.6mm;color:#22314f}
-.ku-isian .ku-nilai{flex:1;min-width:0;font-weight:700;color:#0f1c3a;
-  border-bottom:.25mm dotted #2a4276;padding:0 1mm .15mm;
+.ku-isian .ku-l{flex:0 0 16.5mm;color:#14263f;white-space:nowrap;overflow:hidden;
+  text-overflow:ellipsis}
+.ku-isian .ku-p{flex:0 0 2.6mm;color:#14263f}
+.ku-isian .ku-nilai{flex:1;min-width:0;font-weight:700;color:#0d1a2c;
+  border-bottom:.28mm solid #16263c;padding:0 .9mm .4mm;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ku-isian .ku-nilai.ku-sandi{font-family:ui-monospace,Menlo,Consolas,monospace;letter-spacing:.05em;
-  background:#eaf1fb;border:.2mm solid #b9cbe6;border-radius:1mm;padding:0 .9mm;font-weight:800}
+  font-weight:800;color:#1d6b80;background:#e8f3f6;border-radius:.8mm}
 .ku-isian .ku-nilai.ku-kosong{color:#b3261e;font-weight:600}
 
-/* ---- kaki: catatan + barcode QR data siswa ---- */
-.ku-kaki{flex:0 0 auto;margin-top:auto;display:flex;align-items:flex-end;gap:2mm;
-  padding:0 0 1.2mm}
-.ku-catatan{flex:1;min-width:0;font-size:4.5pt;color:#22314f;line-height:1.25;
-  background:rgba(255,255,255,.94);border:.2mm solid #dbe4f2;border-radius:1mm;
-  padding:.7mm 1.2mm;margin-bottom:.4mm}
-.ku-qr-kotak{flex:0 0 13mm;width:13mm;height:13mm;background:#fff;border:.2mm solid #cbd8ea;
-  border-radius:1.4mm;padding:.3mm}
-.ku-qr-kotak svg{width:100%;height:100%;display:block}
+/* ---- catatan kecil di bawah isian (isi tetap seperti sebelumnya) ---- */
+.ku-catatan{margin-top:auto;font-size:3.8pt;color:#4a5a6b;line-height:1.3;background:#fff;
+  padding-top:.4mm}
 
 /* ---- keterangan di layar (tidak ikut tercetak) ---- */
+/* v1.38.0: tombol "Ambil Pas Foto dari e-GURU" ada di bilah atas (kotak merah pada
+   tangkapan layar pemilik) + kotak pemberitahuan hasilnya. */
+.sheet-toolbar form{margin:0;display:inline-flex}
+.ku-notice{max-width:210mm;margin:5mm auto 0;font-size:8pt;border-radius:2mm;padding:2.6mm 4mm;
+  border:.3mm solid #9fbce0;background:#eaf1fb;color:#22314f}
+.ku-notice-ok{border-color:#8fce9f;background:#eaf8ee;color:#14532d}
+.ku-notice-warn{border-color:#e8c56a;background:#fdf6e3;color:#5a4207}
+.ku-notice-err{border-color:#e79a94;background:#fdecea;color:#7a1d16}
 .ku-info-cetak{max-width:210mm;margin:6mm auto;font-size:8pt;color:#22314f;background:#eaf1fb;
   border:.3mm solid #9fbce0;border-radius:2mm;padding:3mm 4mm}
 @page{size:A4 portrait;margin:0}
@@ -223,7 +285,7 @@ function kartu_gel_bawah(): string
   .sheet-toolbar,.kaki,.sidebar,.topbar{display:none !important}
   html,body{min-height:0 !important;height:auto;margin:0;background:#fff}
   .ku-sheet{background:#fff;padding:0;overflow:visible}
-  .ku-info-cetak{display:none !important}
+  .ku-info-cetak,.ku-notice{display:none !important}
   /* ⚠️ Di media cetak tinggi lembar dibuat OTOMATIS (bukan 296 mm): isinya hanya ±273 mm
      (9 + 4x62 + 3x3 + 7), jadi tetap muat 1 halaman A4 bahkan bila peramban menambahkan
      margin cetak sendiri (10 mm). `break-inside:avoid` menjaga satu lembar tidak pernah
@@ -231,7 +293,7 @@ function kartu_gel_bawah(): string
   .ku-lembar{height:auto;padding:9mm 12mm 7mm;margin:0;box-shadow:none;
     break-inside:avoid;page-break-inside:avoid;page-break-after:always;break-after:page}
   .ku-lembar:last-child{page-break-after:auto;break-after:auto}
-  .ku-kartu,.ku-gel,.ku-gel path,.ku-foto,.ku-isian .ku-nilai.ku-sandi{
+  .ku-kartu,.ku-pita,.ku-pita::before,.ku-foto,.ku-isian .ku-nilai.ku-sandi{
     print-color-adjust:exact;-webkit-print-color-adjust:exact}
 }
 </style>
@@ -241,12 +303,36 @@ function kartu_gel_bawah(): string
   <button class="btn btn-utama" onclick="window.print()">Cetak / Simpan PDF</button>
   <a class="btn" href="siswa.php#cardSandiSiswa">Kembali ke Data Siswa</a>
   <a class="btn" href="cetak_siswa.php?<?= e(http_build_query(array_filter(['kelas' => $fKelas, 'cari' => $cari]))) ?>" target="_blank">Cetak Data Siswa</a>
+  <?php // v1.38.0 — kotak merah pada tangkapan layar pemilik: tombol pas foto pada bilah atas.
+        // Pas foto diambil dari akun e-GURU masing-masing lembaga (sumber tunggal, tidak
+        // diunggah ulang di CBT). `onsubmit` inline karena lembar ini tidak memuat app.js. ?>
+  <form method="post" id="formPasFoto"
+        onsubmit="return confirm('Ambil pas foto siswa dari akun e-GURU lembaga ini sekarang? Foto yang sudah ada akan diperbarui bila berbeda.')">
+    <?= csrf_field() ?>
+    <input type="hidden" name="aksi" value="foto">
+    <button class="btn btn-utama" type="submit" id="btnPasFoto"
+            title="Salin pas foto siswa dari akun e-GURU lembaga ini ke kartu peserta ujian">
+      <?= ikon('foto', 15) ?> Ambil Pas Foto dari e-GURU
+    </button>
+  </form>
 </div>
+
+<?php foreach ($notices as $n):
+    $tipe = (string) ($n['tipe'] ?? 'ok');
+    $kelasN = in_array($tipe, ['ok', 'warn', 'err'], true) ? $tipe : 'ok'; ?>
+  <div class="ku-notice ku-notice-<?= e($kelasN) ?>" id="notifPasFoto" role="status"><?= e((string) $n['pesan']) ?></div>
+<?php endforeach; ?>
 
 <div class="ku-info-cetak">
   <b><?= count($daftar) ?> kartu ujian</b> dari <?= count($daftar) ?> siswa aktif
   <?= $fKelas > 0 ? 'kelas ' . e(kelas_nama($fKelas)) : '(semua kelas)' ?>
   — <b><?= count($lembar) ?> lembar A4</b> (8 kartu per lembar, tidak ada kartu yang terpotong).
+  Pas foto: <b><?= $kartuBerfoto ?></b> kartu memakai pas foto siswa dari e-GURU
+  <?php if ($kartuTanpaFoto > 0): ?>
+    — <b><?= $kartuTanpaFoto ?></b> kartu masih memakai huruf awal nama karena siswanya belum
+    mengunggah pas foto pada akun e-GURU lembaga ini. Unggah/Tarik pas foto di e-GURU
+    (Data Siswa → Tambah/Ubah Data Siswa), lalu tekan tombol <b>Ambil Pas Foto dari e-GURU</b>.
+  <?php endif; ?>
   Sandi tercetak untuk <b><?= $adaSandi ?></b> siswa
   <?php if ($pakaiBaku > 0): ?>
     (<?= $pakaiBaku ?> di antaranya memakai <b>sandi permanen</b> — dapat dicetak ulang kapan saja)
@@ -278,28 +364,36 @@ function kartu_gel_bawah(): string
         $qrSvg = qr_svg($qrIsi, 'ku-qr', 'Kode QR data siswa ' . (string) $r['nama'], 4);
     ?>
     <div class="ku-kartu">
-      <?= kartu_gel_atas() ?>
-      <?= kartu_gel_bawah() ?>
+      <span class="ku-pita ku-pita-atas" aria-hidden="true"></span>
+      <span class="ku-pita ku-pita-bawah" aria-hidden="true"></span>
       <div class="ku-dalam">
         <div class="ku-kepala">
           <?php if ($logoKartu !== ''): ?>
             <img class="ku-logo" src="<?= e($logoKartu) ?>" alt="Logo <?= e(setting('nama')) ?>">
+          <?php else: ?>
+            <span class="ku-logo-kosong" aria-hidden="true"></span>
           <?php endif; ?>
           <div class="ku-kepala-teks">
             <span class="ku-sekolah" title="<?= e(setting('nama')) ?>"><?= e(setting('nama')) ?></span>
-            <b class="ku-judul-kartu">KARTU PESERTA UJIAN</b>
-            <span class="ku-sub"><?= e($subKepala) ?></span>
-          </div>
-        </div>
-        <div class="ku-badan">
-          <div class="ku-foto">
-            <?php if ($foto !== '' && !preg_match('#^(javascript|data):#i', $foto)): ?>
-              <img src="<?= e($foto) ?>" alt="Foto <?= e((string) $r['nama']) ?>">
-            <?php else: ?>
-              <span class="ku-foto-awal"><?= e(kartu_awalan((string) $r['nama'])) ?></span>
+            <?php if ($alamatKartu !== ''): ?>
+              <span class="ku-alamat" title="<?= e($alamatKartu) ?>"><?= e($alamatKartu) ?></span>
             <?php endif; ?>
           </div>
-          <div class="ku-kolom">
+          <span class="ku-kepala-ujian" title="<?= e($subKepala) ?>"><?= e($subKepala) ?></span>
+        </div>
+        <div class="ku-badan">
+          <div class="ku-kiri">
+            <div class="ku-foto">
+              <?php if ($foto !== '' && !preg_match('#^(javascript|data):#i', $foto)): ?>
+                <img src="<?= e($foto) ?>" alt="Foto <?= e((string) $r['nama']) ?>">
+              <?php else: ?>
+                <span class="ku-foto-awal"><?= e(kartu_awalan((string) $r['nama'])) ?></span>
+              <?php endif; ?>
+            </div>
+            <div class="ku-qr-kotak"><?= $qrSvg ?></div>
+          </div>
+          <div class="ku-kanan">
+            <b class="ku-judul-kartu">KARTU PESERTA UJIAN</b>
             <?= kartu_isian('Nama', (string) $r['nama']) ?>
             <?= kartu_isian('Jenis Kelamin', $jk) ?>
             <?= kartu_isian('Kelas', (string) ($r['kelas'] ?: '-')) ?>
@@ -309,14 +403,10 @@ function kartu_gel_bawah(): string
             <?php else: ?>
               <?= kartu_isian('Password', 'belum diketahui', 'ku-kosong') ?>
             <?php endif; ?>
+            <div class="ku-catatan">
+              Bawa kartu ini saat mengerjakan ujian. Jangan berikan kata sandi kepada orang lain.
+            </div>
           </div>
-        </div>
-        <div class="ku-kaki">
-          <div class="ku-catatan">
-            Bawa kartu ini saat mengerjakan ujian.<br>
-            Jangan berikan kata sandi kepada orang lain.
-          </div>
-          <div class="ku-qr-kotak"><?= $qrSvg ?></div>
         </div>
       </div>
     </div>

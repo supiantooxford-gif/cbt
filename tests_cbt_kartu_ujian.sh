@@ -42,7 +42,7 @@ if [ -z "$BASE" ]; then
     }
   }
   echo "siswa uji tambahan siap\n";' >/dev/null
-  php -d extension=pdo -d extension=pdo_sqlite -S "127.0.0.1:$PORT" -t "$KERJA" > "/tmp/cbt_ku_srv_$$.log" 2>&1 &
+  php -d extension=pdo -d extension=pdo_sqlite -S "127.0.0.1:$PORT" -t "$KERJA" "$DIR/../cbt_router.php" > "/tmp/cbt_ku_srv_$$.log" 2>&1 &
   SRV_PID=$!
   for _i in $(seq 1 25); do curl -s -o /dev/null "$BASE/login.php" && break; sleep 0.4; done
   DB="$KERJA/data/cbt.sqlite"
@@ -95,7 +95,7 @@ cari "$LIST" "acak" "pilihan sandi acak sekali pakai tetap ada"
 cari "$LIST" "Cetak Kartu Ujian" "tombol Cetak Kartu Ujian tampil"
 # tanpa sandi: kartu ujian mengarahkan kembali dengan pesan
 H=$(curl -s -b "$OP" -o /dev/null -w '%{http_code} %{redirect_url}' "$BASE/cetak_kartu_ujian.php")
-cari "$H" "siswa.php" "kartu ujian menolak dicetak sebelum sandi disiapkan (dialihkan)"
+cari "$H" "siswa#cardSandiSiswa" "kartu ujian menolak dicetak sebelum sandi disiapkan (dialihkan)"
 # lingkup SEMUA wajib SETUJUI
 T=$(csrf "$OP" siswa.php)
 curl -s -L -b "$OP" -c "$OP" -o /tmp/cbt_ku_konf.html -d "csrf=$T" -d 'aksi=sandi_siap' -d 'mode=acak' -d 'lingkup=semua' "$BASE/siswa.php"
@@ -169,21 +169,29 @@ MAKS=$(printf '%s' "$KARTU" | tr -d '\n' | sed 's/<section class="ku-lembar"/\n&
 if [ "$MAKS" -le 8 ] && [ "$MAKS" -ge 2 ]; then ok "kartu terbanyak dalam satu lembar: $MAKS (maks 8)"; else no "satu lembar memuat $MAKS kartu (harus <= 8)"; fi
 cari "$KARTU" "<b>$JML_LEMBAR lembar A4</b>" "keterangan menyebut jumlah lembar A4"
 
-echo "== B3. DESAIN BARU v1.29.0 (pita navy + gelombang, foto bulat, isian titik-titik) =="
-# Permintaan pemilik: *"Ganti desain kartu seperti contoh yang saya upload (isi tetap sama hanya
-# desainnya yang diganti)"* — contohnya: pita biru navy + gelombang biru muda di tepi atas/bawah,
-# logo + nama lembaga, judul besar "KARTU PESERTA UJIAN", subjudul semester/tahun ajaran,
-# FOTO BULAT, dan isian "label : nilai" bergaris titik-titik.
-for bagian in "ku-gel ku-gel-atas" "ku-gel ku-gel-bawah" "ku-judul-kartu" "ku-foto" "ku-isian" "ku-qr-kotak"; do
+echo "== B3. DESAIN BARU v1.36.0 (pita kuning + tosca, foto sudut bulat, garis bawah padat) =="
+# Permintaan pemilik: *"Desain kartu ujian buat seperti contoh tapi isi tetap sama seperti sekarang
+# (jangan dirubah). Hanya desain kartu yang dirubah seperti contoh"* — contohnya: pita KUNING
+# bersegi miring + TOSCA di tepi ATAS & BAWAH, logo + nama lembaga + alamat pada bagian kuning,
+# "Semester ... Tahun Ajaran ..." (putih) pada bagian tosca, FOTO bersudut bulat berbingkai tosca,
+# judul besar "KARTU PESERTA UJIAN" tosca, dan isian "label : nilai" bergaris bawah PADAT.
+# Keputusan pemilik: kartu TETAP 8 per lembar A4 (90 x 62 mm) + warna PERSIS contoh.
+for bagian in "ku-pita ku-pita-atas" "ku-pita ku-pita-bawah" "ku-judul-kartu" "ku-foto" "ku-isian" "ku-qr-kotak"; do
   cari "$KARTU" "$bagian" "desain kartu memuat bagian: $bagian"
 done
-tidakk "$KARTU" "ku-hias" "ornamen desain lama (hijau-emas) sudah tidak dipakai"
-tidakk "$KARTU" "class=\"ku-pil\"" "isian berbentuk pil desain lama sudah tidak dipakai"
-cari "$KARTU" 'fill="#16265c"' "pita kartu memakai warna navy #16265c"
-cari "$KARTU" 'fill="#a9c6e8"' "gelombang memakai biru muda #a9c6e8"
-cari "$KARTU" "border-radius:50%" "foto kartu berbentuk bulat"
-cari "$KARTU" "border-bottom:.25mm dotted" "nilai isian bergaris titik-titik"
-cari "$KARTU" "Semester Ganjil Tahun Ajaran 2025/2026" "kepala kartu memuat semester & tahun ajaran"
+tidakk "$KARTU" "ku-gel" "gelombang desain lama (navy) sudah tidak dipakai"
+tidakk "$KARTU" "border-radius:50%" "foto bulat desain lama sudah tidak dipakai"
+tidakk "$KARTU" "dotted" "garis titik-titik desain lama sudah tidak dipakai"
+cari "$KARTU" "background:#F6CE43" "pita memakai kuning #F6CE43 (persis contoh)"
+cari "$KARTU" "background:#3E97AC" "pita memakai tosca #3E97AC (persis contoh)"
+cari "$KARTU" "color:#2C8299" "judul kartu berwarna tosca #2C8299"
+cari "$KARTU" "border-bottom:.28mm solid" "nilai isian bergaris bawah padat"
+cari "$KARTU" "border-radius:2.2mm" "foto kartu bersudut bulat (bukan bulat penuh)"
+cari "$KARTU" "border:.85mm solid #3E97AC" "foto kartu berbingkai tosca"
+cari "$KARTU" "ku-kepala-ujian" "pita kanan atas memakai bagian khusus semester/tahun ajaran"
+cari "$KARTU" "Semester Ganjil Tahun Ajaran 2025/2026" "pita kanan atas memuat semester & tahun ajaran"
+cari "$KARTU" "NPSN 111222" "baris kecil di bawah nama lembaga (NPSN bila alamat kosong)"
+cari "$KARTU" "ku-catatan" "catatan kaki kartu tetap ada"
 cek "lima isian per kartu" "$(printf '%s' "$KARTU" | grep -o 'class=\"ku-isian\"' | wc -l)" "$((JML_KARTU * 5))"
 cek "setiap kartu punya kotak foto" "$(printf '%s' "$KARTU" | grep -o 'class=\"ku-foto\"' | wc -l)" "$JML_KARTU"
 # siswa tanpa foto → huruf awal nama; siswa berfoto → <img> di kotak foto
@@ -320,7 +328,7 @@ masuk "$SW2" siswa1 siswaS-001
 # index.php pada akun siswa memang mengalihkan ke daftar ujian (302) — yang diperiksa di sini:
 # login BERHASIL (dialihkan ke ujian_siswa.php, bukan kembali ke halaman masuk).
 LOGIN_OK=$(curl -s -b "$SW2" -c "$SW2" -o /dev/null -w '%{http_code} %{redirect_url}' "$BASE/index.php")
-cari "$LOGIN_OK" '^302 .*ujian_siswa.php' "siswa masuk dengan akun yang sama (bukan akun per ujian)"
+cari "$LOGIN_OK" '^302 .*ujian_siswa' "siswa masuk dengan akun yang sama (bukan akun per ujian)"
 DAFTAR_UJIAN=$(curl -s -b "$SW2" -c "$SW2" "$BASE/ujian_siswa.php")
 cari "$DAFTAR_UJIAN" "Ulangan Harian Matematika" "ujian pertama tampil untuk akun itu"
 cari "$DAFTAR_UJIAN" "Ujian Kedua (Mapel Lain)" "ujian kedua (mapel lain) juga tampil untuk akun yang SAMA"

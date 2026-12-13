@@ -176,10 +176,26 @@ small{font-size:.8rem}
 .aksi-cetak .btn{white-space:nowrap}
 @media (max-width:760px){.aksi-cetak{justify-content:flex-start}}
 
+/* KOLOM AKSI halaman "Jadwal Asesmen & Token" (v1.33.0) — dirapikan menjadi DUA kolom:
+   kiri = Daftar Hadir & Berita Acara, kanan = Atur & Lihat Ujian (Lihat Ujian TEPAT di bawah
+   Atur sesuai permintaan pemilik). Empat tombol bertumpuk membuat baris tabel terlalu tinggi,
+   dua kolom membuat baris tetap ringkas. JANGAN dikembalikan menjadi satu tumpukan. */
+.aksi-ujian{display:flex;gap:6px;justify-content:flex-end;align-items:flex-start}
+/* Kelompok tautan cetak tetap memakai kelas `.aksi-cetak` (dipakai uji tampilan), tetapi di dalam
+   `.aksi-ujian` ia menjadi salah satu kolom: tanpa margin bawah & rata atas. */
+.aksi-ujian .aksi-kolom.aksi-cetak{margin-bottom:0;justify-content:flex-start}
+.aksi-ujian .aksi-kolom{display:flex;flex-direction:column;gap:6px;flex:0 0 auto}
+.aksi-ujian .aksi-kolom .btn{white-space:nowrap;justify-content:center}
+.btn-pantau{color:var(--utama-tua)}
+.btn-pantau::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--hijau);
+  box-shadow:0 0 0 2px rgba(15,122,82,.18);flex:0 0 auto}
+@media (max-width:760px){.aksi-ujian{justify-content:flex-start}}
+
+
 /* ------------------------------------------------------------------ formulir */
 label{display:block;font-size:.79rem;color:var(--mut);margin-bottom:5px;font-weight:600}
 input[type=text],input[type=email],input[type=password],input[type=number],input[type=date],
-input[type=time],input[type=url],input[type=tel],input[type=search],select,textarea{
+input[type=time],input[type=datetime-local],input[type=url],input[type=tel],input[type=search],select,textarea{
   width:100%;padding:9px 11px;border:1px solid var(--line);border-radius:10px;background:#fff;
   font-family:inherit;font-size:.89rem;color:var(--ink);transition:border-color .15s ease,box-shadow .15s ease
 }
@@ -409,16 +425,90 @@ table.sheet-tbl tfoot td{font-weight:700;background:#f6f8fa}
 .bank-soal-gambar{max-width:180px;max-height:130px;border:1px solid var(--line);border-radius:8px;background:#fff;padding:3px}
 @media print{.soal-gambar img{max-height:70mm}}
 
-/* ------------------------------------------------------------------ aksi berjendela (details) */
-details.detail-aksi{display:inline-block;text-align:left;position:relative}
-details.detail-aksi > summary{list-style:none;cursor:pointer;display:inline-flex}
-details.detail-aksi > summary::-webkit-details-marker{display:none}
-details.detail-aksi[open] > summary{background:var(--utama-muda);border-color:var(--utama)}
-.detail-isi{position:absolute;right:0;z-index:60;width:290px;background:#fff;border:1px solid var(--line);
-  border-top:2px solid var(--aksen);border-radius:12px;box-shadow:0 10px 30px rgba(13,63,135,.18);padding:14px;margin-top:6px}
-.detail-isi .field{margin-bottom:10px}
-.detail-isi label{font-size:.74rem}
-@media (max-width:760px){.detail-isi{position:static;width:auto}}
+/* ============ jendela "Atur" (POPUP) pada halaman Jadwal Asesmen & Token — v1.32.0 ============
+   Permintaan pemilik: *"Pada saat operator klik Atur tampilkan pop up untuk mengatur. Karena
+   tampilan yang saat ini terlalu sempit untuk dilihat."* Panel kecil di dalam sel tabel
+   (`details.detail-aksi`, lebar 290px) DIGANTI jendela `<dialog>` selebar 700px (di HP selebar
+   layar) supaya isian mulai/selesai & token nyaman diisi. JANGAN mengembalikan panel sempit. */
+.btn-atur{justify-content:center}
+dialog.dlg-atur{width:min(700px,94vw);max-width:94vw;max-height:90vh;overflow:auto;padding:0;margin:auto;
+  border:none;border-radius:16px;background:#fff;color:var(--ink);box-shadow:0 26px 70px rgba(6,32,68,.34)}
+dialog.dlg-atur::backdrop{background:rgba(8,28,58,.55)}
+.dlg-kepala{display:flex;align-items:flex-start;gap:12px;padding:16px 18px;border-bottom:1px solid var(--line);
+  background:linear-gradient(135deg,#f4f9ff,#e9f2fd)}
+.dlg-judul{min-width:0}
+.dlg-kepala h3{margin:0 0 5px;color:var(--utama-tua);font-size:1.1rem}
+.dlg-sub{margin:0;font-size:.8rem;color:var(--mut);line-height:1.55}
+.dlg-tutup{margin-left:auto;flex:0 0 auto;width:34px;height:34px;border-radius:10px;border:1px solid var(--line);
+  background:#fff;color:var(--mut);font-size:1.2rem;line-height:1;cursor:pointer;display:grid;place-items:center}
+.dlg-tutup:hover{background:var(--utama-muda);color:var(--utama-tua);border-color:#bcd8f5}
+.dlg-isi{padding:16px 18px 18px}
+.dlg-bagian + .dlg-bagian{margin-top:18px;padding-top:16px;border-top:1px solid var(--line)}
+.dlg-bagian h4{margin:0 0 10px;font-size:.8rem;letter-spacing:.06em;text-transform:uppercase;
+  color:var(--utama-tua);font-family:var(--sans)}
+.dlg-bagian .ket{font-size:.73rem;color:var(--mut);margin-top:-4px;margin-bottom:2px}
+.dlg-kaki{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:12px}
+.dlg-kaki form{display:flex;margin:0}
+.dlg-kaki .kanan-sisi{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+@media (max-width:560px){
+  dialog.dlg-atur{width:100%;max-width:100%;height:100%;max-height:100%;border-radius:0}
+  .dlg-isi{padding:14px}
+  .dlg-kaki .kanan-sisi{margin-left:0}
+  .dlg-kaki .btn{flex:1 1 auto;justify-content:center}
+}
+
+/* ===== ZONA WAKTU (WIB/WITA/WIT) pada popup Atur — v1.33.0 ==================================
+   Pilihan zona menyesuaikan lokasi sekolah/komputer operator. Jam tetap disimpan pada satu acuan
+   (WIB) sehingga penguncian jadwal tidak berubah; yang bergeser hanya tampilannya. */
+.dlg-zona-kini{margin:0}
+select[data-zona]{max-width:280px}
+
+/* ===== POPUP "LIHAT UJIAN" (pantau peserta) — v1.33.0 ========================================= */
+.dlg-pantau .dlg-isi{padding:16px 18px 18px}
+.pantau-isi{min-height:120px}
+.pantau-isi .table-wrap{border:1px solid var(--line);border-radius:12px}
+.pantau-isi .pantau-tbl{margin:0}
+.pantau-isi .pantau-tbl th{white-space:nowrap}
+.pantau-isi .pantau-tbl td{vertical-align:middle}
+.pantau-isi .pantau-tbl tr.pantau-aktif td{background:#f4fbf8}
+.pantau-isi .pantau-tbl tr.pantau-aktif:hover td{background:#eaf8f2}
+.pantau-ringkas{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.pantau-ringkas .pil{padding:3px 10px}
+.pantau-memuat,.pantau-kosong{margin:0 0 8px}
+.pantau-catatan{margin:10px 0 0}
+.pantau-waktu{margin:10px 0 0;font-size:.72rem;color:var(--mut);text-align:right}
+.dlg-pantau .dlg-kaki{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+.dlg-pantau .dlg-kaki .ket{margin:0}
+@media (max-width:560px){
+  .dlg-pantau .pantau-isi .pantau-tbl th,.dlg-pantau .pantau-isi .pantau-tbl td{padding:7px 8px}
+  .dlg-pantau .pantau-ket{font-size:.7rem}
+}
+
+/* ===== LIHAT JAWABAN SISWA (v1.35.0) ==========================================================
+   Permintaan pemilik: *"Tambahkan fitur lihat jawaban siswa. Tujuannya untuk mengetahui jawaban
+   per siswanya."* Tombol "Lihat Jawaban" pada kolom Aksi tabel Daftar Nilai membuka
+   `jawaban_siswa.php` (satu kartu per butir: jawaban siswa di kiri, kunci di kanan). */
+.aksi-nilai{flex-direction:column;align-items:stretch}
+.aksi-nilai .btn{justify-content:center;white-space:nowrap}
+.btn-lihat-jawaban{border-color:#bcd8f5;color:var(--utama-tua);background:var(--utama-muda)}
+.btn-lihat-jawaban:hover{background:#d8ebfd}
+.jawab-identitas{display:flex;flex-direction:column;gap:2px;min-width:0}
+.jawab-identitas b{font-size:.92rem;word-break:break-word}
+.jawab-ringkas{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.jawab-ringkas .pil{padding:3px 10px}
+.jawab-saring{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:14px;
+  padding-top:12px;border-top:1px solid var(--line);font-size:.82rem}
+.jawab-kartu .card-head h3{font-family:var(--sans);font-size:.95rem}
+.jawab-dua{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:10px}
+@media (max-width:760px){.jawab-dua{grid-template-columns:minmax(0,1fr)}}
+.jawab-kotak{border:1px solid var(--line);border-radius:12px;padding:12px 14px;background:#fff;min-width:0}
+.jawab-kotak > b{display:block;font-size:.76rem;letter-spacing:.04em;text-transform:uppercase;
+  color:var(--mut);margin-bottom:6px}
+.jawab-kotak p{margin:0 0 6px;word-break:break-word}
+.jawab-kotak p:last-child{margin-bottom:0}
+.jawab-siswa{background:#f7fbff;border-color:#cfe3fa}
+.jawab-kunci{background:#f4fbf8;border-color:#bfe3d5}
+.jawab-kartu .ket{margin:12px 0 0;font-size:.75rem;color:var(--mut)}
 
 /* ------------------------------------------------------------------ halaman Logo Aplikasi */
 .logo-pratinjau{width:180px;height:180px;object-fit:contain;border:1px solid var(--line);

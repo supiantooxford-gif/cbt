@@ -33,7 +33,7 @@ if [ -z "$BASE" ]; then
   CBT_DB_FILE="$KERJA/data/cbt.sqlite" php -d extension=pdo -d extension=pdo_sqlite -r '
   require "'"$KERJA"'/inc/init.php";
   q("UPDATE users SET password = ? WHERE username = ?", [password_hash("uji_logo_123", PASSWORD_DEFAULT), "admin"]);' >/dev/null
-  php -d extension=pdo -d extension=pdo_sqlite -S "127.0.0.1:$PORT" -t "$KERJA" > "/tmp/cbt_logo_srv_$$.log" 2>&1 &
+  php -d extension=pdo -d extension=pdo_sqlite -S "127.0.0.1:$PORT" -t "$KERJA" "$DIR/../cbt_router.php" > "/tmp/cbt_logo_srv_$$.log" 2>&1 &
   SRV_PID=$!
   for _i in $(seq 1 25); do curl -s -o /dev/null "$BASE/login.php" && break; sleep 0.4; done
   DB="$KERJA/data/cbt.sqlite"
@@ -74,8 +74,8 @@ tidakk "$LOGIN" "CBT Sekolah" "nama lama 'CBT Sekolah' sudah tidak dipakai"
 cari "$LOGIN" "<title>Masuk - Computer-Based Test (CBT)</title>" "judul jendela (title) ikut berubah"
 cari "$LOGIN" "Computer-Based Test (CBT) v" "footer memakai nama baru"
 # v1.14.0: halaman pendaftaran (`daftar.php`) DIHAPUS — cukup dipastikan benar-benar tidak ada.
-cek "halaman pendaftaran sudah tidak ada (404)" \
-  "$(curl -s -o /dev/null -w '%{http_code}' "$BASE/daftar.php")" "404"
+cek "halaman pendaftaran sudah tidak ada (302 ke halaman masuk, seperti server produksi)" \
+  "$(curl -s -o /dev/null -w '%{http_code}' "$BASE/daftar.php")" "302"
 
 echo "== B. Logo aplikasi bawaan =="
 cari "$LOGIN" 'src="assets/logo-cbt.svg"' "halaman masuk memakai logo bawaan (SVG)"

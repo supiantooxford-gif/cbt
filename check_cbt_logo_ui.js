@@ -72,7 +72,7 @@ async function masuk(page, user, sandi) {
   await page.setInputFiles('#fileLogoApp', process.env.CBT_LOGO_UJI);
   await Promise.all([
     page.waitForNavigation(),
-    page.click('form[action="upload_logo_app.php"] button[type=submit]'),
+    page.click('form[action="upload_logo_app"] button[type=submit]'),
   ]);
   const isi = await page.content();
   benar('unggahan logo dilaporkan berhasil', isi.includes('berhasil diunggah'));
@@ -93,7 +93,7 @@ async function masuk(page, user, sandi) {
   await page.goto(BASE + '/logo.php');
   await Promise.all([
     page.waitForNavigation(),
-    page.click('form[action="upload_logo_app.php"] button[type=submit].btn-bahaya'),
+    page.click('form[action="upload_logo_app"] button[type=submit].btn-bahaya'),
   ]);
   benar('pengembalian logo bawaan dilaporkan',
     (await page.content()).includes('dikembalikan ke logo bawaan'));

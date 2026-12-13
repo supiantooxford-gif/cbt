@@ -36,18 +36,30 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $mulai = teks($_POST['mulai'] ?? '', 20);
         $selesai = teks($_POST['selesai'] ?? '', 20);
         $aktifkan = isset($_POST['aktifkan']);
-        // Normalisasi "YYYY-MM-DDTHH:MM" (input datetime-local) -> "YYYY-MM-DD HH:MM:00"
-        $rapikan = function (string $v): ?string {
+        // v1.33.0: zona waktu (WIB/WITA/WIT) — jam yang DIKETIK dibaca pada zona pilihan operator,
+        // lalu digeser ke zona simpan (WIB) sebelum disimpan (lihat inc/config.php).
+        $zona = zona_ujian_sah(teks($_POST['zona'] ?? '', 6));
+        // Normalisasi "YYYY-MM-DDTHH:MM" (input datetime-local) -> "YYYY-MM-DD HH:MM:00" pada zona
+        // pilihan, lalu -> "YYYY-MM-DD HH:MM:00" zona simpan.
+        $rapikan = function (string $v) use ($zona): ?string {
             $v = str_replace('T', ' ', trim($v));
             if ($v === '') {
                 return null;
             }
             $ts = strtotime($v);
-            return $ts === false ? null : date('Y-m-d H:i:s', $ts);
+            if ($ts === false) {
+                return null;
+            }
+            return ujian_zona_dari_lokal(date('Y-m-d H:i:s', $ts), $zona);
         };
         $m = $rapikan($mulai);
         $s = $rapikan($selesai);
-        if ($m !== null && $s !== null && strtotime($s) <= strtotime($m)) {
+        // Isian "YYYY-MM-DDTHH:MM" tidak sah -> strtotime bisa menghasilkan nilai aneh; tolak bila
+        // yang diketik tidak kosong tetapi tidak terbaca.
+        $salahIsi = (trim($mulai) !== '' && $m === null) || (trim($selesai) !== '' && $s === null);
+        if ($salahIsi) {
+            flash('Tanggal/jam tidak dikenali. Periksa kembali isian Mulai dan Selesai.', 'err');
+        } elseif ($m !== null && $s !== null && strtotime($s) <= strtotime($m)) {
             flash('Waktu selesai harus setelah waktu mulai.', 'err');
         } else {
             $n = (int) val('SELECT COUNT(*) FROM soal WHERE ujian_id = ?', [$id], 0);
@@ -56,11 +68,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 flash('Ujian belum dapat diaktifkan: soal dan kelas sasarannya harus lengkap.', 'err');
             } else {
                 $status = $aktifkan ? 'aktif' : (string) $uj['status'];
-                q('UPDATE ujian SET mulai = ?, selesai = ?, status = ?, diubah = ? WHERE id = ? AND sekolah_id = ?',
-                    [$m, $s, $status, date('Y-m-d H:i:s'), $id, sekolah_id()]);
-                flash($aktifkan
+                q('UPDATE ujian SET mulai = ?, selesai = ?, zona = ?, status = ?, diubah = ? WHERE id = ? AND sekolah_id = ?',
+                    [$m, $s, $zona, $status, date('Y-m-d H:i:s'), $id, sekolah_id()]);
+                flash(($aktifkan
                     ? 'Jadwal disimpan dan ujian DIAKTIFKAN sesuai jadwal.'
-                    : 'Jadwal ujian disimpan.', 'ok');
+                    : 'Jadwal ujian disimpan.') . ' Zona waktu: ' . zona_ujian_label($zona) . '.', 'ok');
             }
         }
     } elseif ($aksi === 'token') {
@@ -106,6 +118,8 @@ page_top('Jadwal Asesmen & Token');
   <b>Cara kerja.</b> Tentukan <b>jadwal</b> (mulai &amp; selesai) tiap ujian lalu aktifkan —
   siswa hanya dapat masuk pada rentang waktu itu. Bila <b>token</b> diisi, siswa wajib mengetikkan
   token tersebut sebelum soal terbuka, sehingga soal tidak bocor sebelum ujian dimulai.
+  Jam diisi pada <b>zona waktu</b> yang dipilih (WIB, WITA, atau WIT) supaya sesuai lokasi sekolah;
+  tombol <b>Lihat Ujian</b> menampilkan peserta yang sedang mengerjakan beserta pelanggarannya.
 </div>
 
 <div class="card">
@@ -122,7 +136,7 @@ page_top('Jadwal Asesmen & Token');
       </tr></thead>
       <tbody>
       <?php foreach ($daftar as $i => $r): ?>
-        <?php $jd = ujian_jadwal($r); $tk = ujian_token($r); ?>
+        <?php $jd = ujian_jadwal($r); $tk = ujian_token($r); $zona = ujian_zona($r); ?>
         <tr>
           <td><?= $i + 1 ?></td>
           <td><b><?= e((string) $r['judul']) ?></b><br>
@@ -132,11 +146,12 @@ page_top('Jadwal Asesmen & Token');
           <td class="center"><?= (int) $r['jumlah_soal'] ?></td>
           <td class="center"><?= r1(kktp_berlaku($r)) ?></td>
           <td><small>
+            <?php // v1.33.0: jam ditampilkan pada ZONA UJIAN (WIB/WITA/WIT) yang dipilih operator. ?>
             <?php if (trim((string) $r['mulai']) === '' && trim((string) $r['selesai']) === ''): ?>
               <span class="mut">tanpa jadwal</span>
             <?php else: ?>
-              Mulai: <?= e($r['mulai'] ? waktu_id((string) $r['mulai']) : '-') ?><br>
-              Selesai: <?= e($r['selesai'] ? waktu_id((string) $r['selesai']) : '-') ?>
+              Mulai: <?= e($r['mulai'] ? waktu_zona_id((string) $r['mulai'], $zona) : '-') ?><br>
+              Selesai: <?= e($r['selesai'] ? waktu_zona_id((string) $r['selesai'], $zona) : '-') ?>
             <?php endif; ?>
           </small></td>
           <td>
@@ -161,64 +176,29 @@ page_top('Jadwal Asesmen & Token');
           </td>
           <td class="center"><?= (int) $r['sesi'] ?></td>
           <td class="kanan">
-            <?php // Lembar cetak administrasi ujian (permintaan pemilik, v1.22.0):
-                  // Daftar Hadir (tanda tangan peserta, Operator, Pengawas) dan Berita Acara
-                  // (Pengawas, Operator, Kepala Sekolah/Madrasah). Nama pengawas diketik saat
-                  // mencetak dan tidak disimpan. ?>
-            <div class="row-actions aksi-cetak">
-              <a class="btn btn-sm" href="cetak_daftar_hadir.php?id=<?= (int) $r['id'] ?>" target="_blank"
-                 title="Cetak daftar hadir peserta ujian">Daftar Hadir</a>
-              <a class="btn btn-sm" href="cetak_berita_acara.php?id=<?= (int) $r['id'] ?>" target="_blank"
-                 title="Cetak berita acara pelaksanaan ujian">Berita Acara</a>
-            </div>
-            <details class="detail-aksi">
-              <summary class="btn btn-sm">Atur</summary>
-              <div class="detail-isi">
-                <form method="post">
-                  <?= csrf_field() ?>
-                  <input type="hidden" name="aksi" value="jadwal">
-                  <input type="hidden" name="id" value="<?= (int) $r['id'] ?>">
-                  <div class="field"><label>Mulai</label>
-                    <input type="datetime-local" name="mulai"
-                           value="<?= e($r['mulai'] ? date('Y-m-d\TH:i', (int) strtotime((string) $r['mulai'])) : '') ?>"></div>
-                  <div class="field"><label>Selesai</label>
-                    <input type="datetime-local" name="selesai"
-                           value="<?= e($r['selesai'] ? date('Y-m-d\TH:i', (int) strtotime((string) $r['selesai'])) : '') ?>"></div>
-                  <label class="cek"><input type="checkbox" name="aktifkan" value="1"
-                    <?= (string) $r['status'] === 'aktif' ? 'checked' : '' ?>> Aktifkan ujian sesuai jadwal</label>
-                  <button class="btn btn-sm btn-utama" type="submit">Simpan Jadwal</button>
-                </form>
-                <div class="divider"></div>
-                <form method="post">
-                  <?= csrf_field() ?>
-                  <input type="hidden" name="aksi" value="token">
-                  <input type="hidden" name="id" value="<?= (int) $r['id'] ?>">
-                  <div class="field"><label>Token (kosongkan bila tidak perlu)</label>
-                    <input type="text" name="token" value="<?= e($tk) ?>" maxlength="12" placeholder="mis. K7M2QP">
-                  </div>
-                  <div class="ket">Token hanya huruf/angka, 4–12 karakter. Kosongkan lalu simpan
-                    bila ujian tidak perlu token.</div>
-                  <button class="btn btn-sm" type="submit">Simpan Token</button>
-                </form>
-                <div class="divider"></div>
-                <div class="row-actions">
-                  <form method="post" style="display:inline" data-confirm="Buat token acak baru untuk ujian ini?">
-                    <?= csrf_field() ?>
-                    <input type="hidden" name="aksi" value="token_acak"><input type="hidden" name="id" value="<?= (int) $r['id'] ?>">
-                    <button class="btn btn-sm btn-utama" type="submit">Generate Token Acak</button>
-                  </form>
-                  <?php if ($tk !== ''): ?>
-                    <button class="btn btn-sm" type="button" data-salin="<?= e('#token' . (int) $r['id']) ?>">Salin Token</button>
-                  <?php endif; ?>
-                  <a class="btn btn-sm" href="ujian_edit.php?id=<?= (int) $r['id'] ?>#daftarSoal">Lihat Soal</a>
-                  <form method="post" style="display:inline" data-confirm="Tutup ujian ini sekarang?">
-                    <?= csrf_field() ?>
-                    <input type="hidden" name="aksi" value="tutup"><input type="hidden" name="id" value="<?= (int) $r['id'] ?>">
-                    <button class="btn btn-sm btn-bahaya" type="submit">Tutup Ujian</button>
-                  </form>
-                </div>
+            <?php // Aksi per baris disusun DUA KOLOM supaya tetap ringkas di kolom "Aksi" yang sempit:
+                  //   kiri  = lembar cetak administrasi (Daftar Hadir, Berita Acara) — v1.22.0
+                  //   kanan = Atur (popup, v1.32.0) dan Lihat Ujian (pantau peserta, v1.33.0)
+                  // Tombol "Lihat Ujian" berada TEPAT DI BAWAH "Atur" (permintaan pemilik).
+                  // Dialognya sendiri DICETAK DI LUAR tabel (lihat bawah) supaya tidak mengganggu
+                  // tata letak baris & tidak terpotong oleh kartu (`.card{overflow:hidden}`). ?>
+            <div class="aksi-ujian">
+              <?php // Kelas `aksi-cetak` DIPERTAHANKAN pada kelompok tautan cetak: uji tampilan
+                    // v1.22.0 memakainya untuk memastikan kedua tombol terlihat & cukup besar. ?>
+              <div class="aksi-kolom aksi-cetak">
+                <a class="btn btn-sm" href="cetak_daftar_hadir.php?id=<?= (int) $r['id'] ?>" target="_blank"
+                   title="Cetak daftar hadir peserta ujian">Daftar Hadir</a>
+                <a class="btn btn-sm" href="cetak_berita_acara.php?id=<?= (int) $r['id'] ?>" target="_blank"
+                   title="Cetak berita acara pelaksanaan ujian">Berita Acara</a>
               </div>
-            </details>
+              <div class="aksi-kolom">
+                <button type="button" class="btn btn-sm btn-atur" data-atur="atur<?= (int) $r['id'] ?>"
+                        aria-haspopup="dialog" title="Atur jadwal dan token ujian ini">Atur</button>
+                <button type="button" class="btn btn-sm btn-pantau" data-pantau="<?= (int) $r['id'] ?>"
+                        data-judul="<?= e((string) $r['judul']) ?>" aria-haspopup="dialog"
+                        title="Lihat peserta yang sedang mengerjakan ujian ini">Lihat Ujian</button>
+              </div>
+            </div>
           </td>
         </tr>
       <?php endforeach; ?>
@@ -230,6 +210,140 @@ page_top('Jadwal Asesmen & Token');
     </table>
   </div>
 </div>
+
+<?php // ============================================================================================
+      // POPUP "Atur" (v1.32.0) dicetak DI LUAR tabel: di dalam sel tabel dialog ikut terkena
+      // `overflow:hidden` kartu dan mengganggu tinggi baris. Tombolnya tetap menunjuk lewat id.
+      // v1.33.0: di dalam popup ditambahkan pilihan ZONA WAKTU (WIB/WITA/WIT).
+      ?>
+<?php foreach ($daftar as $r): ?>
+  <?php
+  $zona = ujian_zona($r);
+  $tk = ujian_token($r);
+  $adaJadwal = trim((string) $r['mulai']) !== '' || trim((string) $r['selesai']) !== '';
+  $mulaiLokal = ujian_zona_ke_lokal((string) ($r['mulai'] ?? ''), $zona);
+  $selesaiLokal = ujian_zona_ke_lokal((string) ($r['selesai'] ?? ''), $zona);
+  ?>
+  <dialog class="dlg-atur" id="atur<?= (int) $r['id'] ?>">
+    <div class="dlg-kepala">
+      <div class="dlg-judul">
+        <h3>Atur Ujian</h3>
+        <p class="dlg-sub"><b><?= e((string) $r['judul']) ?></b><br>
+          <?= e((string) ($r['mapel'] ?: '-')) ?>
+          &middot; Kelas <?= e((string) ($r['kelas_nama'] ?: '-')) ?>
+          &middot; <?= (int) $r['jumlah_soal'] ?> soal
+          &middot; KKTP <?= r1(kktp_berlaku($r)) ?>
+          &middot; <?= (int) $r['sesi'] ?> peserta</p>
+      </div>
+      <button type="button" class="dlg-tutup" data-tutup aria-label="Tutup">&times;</button>
+    </div>
+    <div class="dlg-isi">
+      <section class="dlg-bagian">
+        <h4>Jadwal Ujian</h4>
+        <form method="post">
+          <?= csrf_field() ?>
+          <input type="hidden" name="aksi" value="jadwal">
+          <input type="hidden" name="id" value="<?= (int) $r['id'] ?>">
+          <div class="field">
+            <label for="zona<?= (int) $r['id'] ?>">Zona waktu</label>
+            <select name="zona" id="zona<?= (int) $r['id'] ?>" data-zona
+                    data-zona-lama="<?= e($zona) ?>" data-ada-jadwal="<?= $adaJadwal ? '1' : '0' ?>">
+              <?php foreach (zona_ujian_list() as $kode => $offset): ?>
+                <option value="<?= e($kode) ?>"<?= $kode === $zona ? ' selected' : '' ?>><?= e(zona_ujian_label($kode)) ?></option>
+              <?php endforeach; ?>
+            </select>
+            <div class="ket">Pilih sesuai lokasi Anda — zona komputer ini terdeteksi otomatis.
+              Jam Mulai &amp; Selesai di bawah memakai zona yang dipilih; bila zonanya diubah,
+              jamnya ikut digeser supaya waktu pelaksanaan tidak berubah.</div>
+          </div>
+          <div class="form-grid f2">
+            <div class="field"><label>Mulai</label>
+              <input type="datetime-local" name="mulai"
+                     value="<?= e($mulaiLokal ? date('Y-m-d\TH:i', (int) strtotime($mulaiLokal)) : '') ?>"></div>
+            <div class="field"><label>Selesai</label>
+              <input type="datetime-local" name="selesai"
+                     value="<?= e($selesaiLokal ? date('Y-m-d\TH:i', (int) strtotime($selesaiLokal)) : '') ?>"></div>
+          </div>
+          <label class="cek"><input type="checkbox" name="aktifkan" value="1"
+            <?= (string) $r['status'] === 'aktif' ? 'checked' : '' ?>> Aktifkan ujian sesuai jadwal</label>
+          <div class="ket">Di luar rentang waktu ini siswa tidak dapat masuk mengerjakan soal.</div>
+          <div class="dlg-kaki">
+            <button class="btn btn-sm btn-utama" type="submit">Simpan Jadwal</button>
+            <span class="ket dlg-zona-kini">Tersimpan: <?= e(zona_ujian_label($zona)) ?></span>
+          </div>
+        </form>
+      </section>
+      <section class="dlg-bagian">
+        <h4>Token Ujian</h4>
+        <form method="post">
+          <?= csrf_field() ?>
+          <input type="hidden" name="aksi" value="token">
+          <input type="hidden" name="id" value="<?= (int) $r['id'] ?>">
+          <div class="field"><label>Token (kosongkan bila tidak perlu)</label>
+            <input type="text" name="token" value="<?= e($tk) ?>" maxlength="12" placeholder="mis. K7M2QP">
+          </div>
+          <div class="ket">Token hanya huruf/angka, 4–12 karakter. Kosongkan lalu simpan
+            bila ujian tidak perlu token.</div>
+          <div class="dlg-kaki">
+            <button class="btn btn-sm btn-utama" type="submit">Simpan Token</button>
+          </div>
+        </form>
+        <div class="dlg-kaki">
+          <form method="post" data-confirm="Buat token acak baru untuk ujian ini?">
+            <?= csrf_field() ?>
+            <input type="hidden" name="aksi" value="token_acak"><input type="hidden" name="id" value="<?= (int) $r['id'] ?>">
+            <button class="btn btn-sm" type="submit">Generate Token Acak</button>
+          </form>
+          <?php if ($tk !== ''): ?>
+            <button class="btn btn-sm" type="button" data-salin="<?= e('#token' . (int) $r['id']) ?>">Salin Token</button>
+          <?php endif; ?>
+        </div>
+      </section>
+      <section class="dlg-bagian">
+        <h4>Aksi Lain</h4>
+        <div class="dlg-kaki">
+          <a class="btn btn-sm" href="ujian_edit.php?id=<?= (int) $r['id'] ?>#daftarSoal">Lihat Soal</a>
+          <div class="kanan-sisi">
+            <form method="post" data-confirm="Tutup ujian ini sekarang?">
+              <?= csrf_field() ?>
+              <input type="hidden" name="aksi" value="tutup"><input type="hidden" name="id" value="<?= (int) $r['id'] ?>">
+              <button class="btn btn-sm btn-bahaya" type="submit">Tutup Ujian</button>
+            </form>
+            <button class="btn btn-sm" type="button" data-tutup>Selesai</button>
+          </div>
+        </div>
+      </section>
+    </div>
+  </dialog>
+<?php endforeach; ?>
+
+<?php // ============================================================================================
+      // POPUP "LIHAT UJIAN" (v1.33.0) — permintaan pemilik: tombol di bawah "Atur" yang menampilkan
+      // peserta ujian: No, Nama Siswa, NISN, Kelas, Status (sedang ujian/selesai), dan Pelanggaran
+      // (berapa kali membuka tab lain). Isinya dimuat dari `pantau_ujian.php` dan diperbarui
+      // otomatis setiap 15 detik selama popup terbuka (lihat initPantau() di assets/app.js).
+      ?>
+<dialog class="dlg-atur dlg-pantau" id="dlgPantau" aria-labelledby="pantauJudul">
+  <div class="dlg-kepala">
+    <div class="dlg-judul">
+      <h3 id="pantauJudul">Lihat Ujian</h3>
+      <p class="dlg-sub" id="pantauSub">Peserta yang sedang mengerjakan dan yang sudah selesai.</p>
+    </div>
+    <button type="button" class="dlg-tutup" data-tutup aria-label="Tutup">&times;</button>
+  </div>
+  <div class="dlg-isi">
+    <div id="pantauIsi" class="pantau-isi" aria-live="polite">
+      <p class="pantau-memuat">Memuat data peserta…</p>
+    </div>
+    <div class="dlg-kaki">
+      <span class="ket" id="pantauKet">Diperbarui otomatis setiap 15 detik.</span>
+      <div class="kanan-sisi">
+        <button class="btn btn-sm" type="button" data-pantau-muat>Muat ulang</button>
+        <button class="btn btn-sm" type="button" data-tutup>Selesai</button>
+      </div>
+    </div>
+  </div>
+</dialog>
 
 <div class="grid g21">
   <div class="card">
@@ -265,6 +379,14 @@ page_top('Jadwal Asesmen & Token');
         <li>Token boleh diganti kapan saja; siswa yang belum masuk harus memakai token terbaru.</li>
         <li>Uji coba token dilakukan maksimal <?= (int) TOKEN_MAKS_COBA ?> kali per sesi siswa.</li>
         <li>Ujian tanpa jadwal dan tanpa token tetap dapat dikerjakan selama statusnya aktif.</li>
+        <li><b>Zona waktu</b> pada popup <b>Atur</b> menentukan jam mana yang dipakai saat mengisi
+          jadwal: <b>WIB (UTC+7)</b>, <b>WITA (UTC+8)</b>, atau <b>WIT (UTC+9)</b>. Pilih sesuai lokasi
+          sekolah — zona komputer terdeteksi otomatis. Jam tetap disimpan pada satu acuan (WIB)
+          sehingga penguncian jadwal tidak berubah; yang bergeser hanya tampilannya.</li>
+        <li><b>Lihat Ujian</b> (di bawah tombol Atur) menampilkan peserta ujian: nomor, nama siswa,
+          NISN, kelas, status (<b>sedang ujian</b> / <b>selesai</b>), dan jumlah <b>pelanggaran</b>
+          (berapa kali siswa membuka tab/jendela lain). Daftarnya diperbarui otomatis selama popup
+          terbuka.</li>
         <li><b>Daftar Hadir &amp; Berita Acara</b> — dua tautan pertama pada kolom <b>Aksi</b> mencetak
           lembar administrasi ujian (A4 potrait). <b>Daftar hadir</b> memuat seluruh siswa kelas sasaran
           beserta kolom tanda tangan, lalu ditandatangani <b>Operator</b> dan <b>Pengawas</b>;

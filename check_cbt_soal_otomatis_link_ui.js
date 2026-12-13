@@ -53,7 +53,7 @@ async function masuk(page, user, sandi) {
   cek('menu "Soal Otomatis" ada di sidebar', await menu.count(), 1);
   benar('menu terlihat', await menu.isVisible());
   await Promise.all([p1.waitForNavigation(), menu.click()]);
-  benar('menu membuka halaman soal_otomatis.php', p1.url().includes('/soal_otomatis.php'));
+  benar('menu membuka halaman soal_otomatis (alamat rapi)', p1.url().includes('/soal_otomatis'));
 
   console.log('== 2. Isian & pratinjau memakai tautan bawaan ==');
   const isian = p1.locator('#soal_otomatis_url');
@@ -84,14 +84,14 @@ async function masuk(page, user, sandi) {
   await isian.fill('bukan url');
   await p1.click('#formSoalOtomatis button[type=submit]');
   await p1.waitForTimeout(600);
-  benar('peramban menahan isian yang bukan URL (tetap di halaman)', p1.url().includes('/soal_otomatis.php'));
+  benar('peramban menahan isian yang bukan URL (tetap di halaman)', p1.url().includes('/soal_otomatis'));
   benar('isian ditandai tidak sah oleh peramban',
     (await p1.locator('#soal_otomatis_url').evaluate((el) => el.checkValidity())) === false);
   // (b) Server juga menolak (mis. klien mengirim langsung tanpa pemeriksaan peramban).
   await p1.locator('#soal_otomatis_url').evaluate((el) => { el.type = 'text'; });
   await isian.fill('bukan url');
   await Promise.all([p1.waitForNavigation(), p1.click('#formSoalOtomatis button[type=submit]')]);
-  benar('tetap di halaman soal_otomatis.php', p1.url().includes('/soal_otomatis.php'));
+  benar('tetap di halaman soal_otomatis (alamat rapi)', p1.url().includes('/soal_otomatis'));
   const alert = p1.locator('.alert-err');
   benar('pesan galat tampil', (await alert.count()) >= 1);
   benar('pesan menyebut tautan belum benar',

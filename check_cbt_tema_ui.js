@@ -175,7 +175,7 @@ async function temaHalaman(page, label) {
   console.log('== 5. Siswa ==');
   await masuk(page, 'siswa1', 'siswa123');
   await page.waitForTimeout(250);
-  benar('siswa diarahkan ke halaman ujian', page.url().includes('ujian_siswa.php'));
+  benar('siswa diarahkan ke halaman ujian', page.url().includes('/ujian_siswa'));
   temaHalaman(page, 'siswa');
 
   console.log('== 6. Kerapian: tanpa luapan 1440 & 390 ==');

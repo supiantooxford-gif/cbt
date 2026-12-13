@@ -24,8 +24,135 @@ function e($v): string
 
 function redirect(string $url): void
 {
-    header('Location: ' . $url);
+    // ALAMAT RAPI (v1.37.0): pengalihan internal memakai alamat tanpa `.php` supaya pengunjung
+    // tidak pernah melihat akhiran itu di peramban. Router-nya `inc/rute.php` (pintu depan).
+    header('Location: ' . tautan_rapi($url));
     exit;
+}
+
+// ============================================================================================
+// ALAMAT RAPI (v1.37.0) — `.php` tidak lagi terlihat pada alamat halaman (permintaan pemilik).
+// --------------------------------------------------------------------------------------------
+// Router-nya ada di `inc/rute.php` (pintu depan `index.php`). Yang ada di sini hanya dua penolong:
+//   • `tautan_rapi()`            : satu tautan/pengalihan → bentuk rapi (`ujian.php?id=3` →
+//                                  `ujian?id=3`, `index.php` → `./`). Alamat absolut/berjalur
+//                                  dibiarkan apa adanya.
+//   • `rapikan_keluaran_tautan()`: PENYARING KELUARAN (ob_start di inc/init.php) yang merapikan
+//                                  seluruh atribut tautan & teks JS pada HTML halaman. Jadi tidak ada
+//                                  halaman yang perlu diubah satu per satu, dan halaman baru otomatis
+//                                  ikut rapi.
+// JANGAN menulis tautan absolut berprefiks: cukup tulis seperti biasa (`ujian.php?id=3`), penyaring
+// keluaran yang membuang akhiran `.php`.
+// ============================================================================================
+
+if (!function_exists('tautan_rapi')) {
+    /**
+     * Bentuk RAPI sebuah tautan internal: `ujian.php?id=3` → `ujian?id=3`, `index.php` → `./`.
+     *
+     * Alamat yang TIDAK dirapikan (dikembalikan apa adanya): alamat absolut (`https://…`, `//host/…`),
+     * alamat berjalur/berprefiks (`/cbt/ujian.php`, `../x.php`), dan apa pun yang bukan berkas `.php`
+     * pada akar aplikasi. Dengan begitu tautan ke aplikasi LAIN tidak pernah ikut berubah.
+     */
+    function tautan_rapi(string $url): string
+    {
+        if ($url === '' || strpos($url, '.php') === false) {
+            return $url;
+        }
+        $potong = strcspn($url, '?#');          // posisi `?`/`#` pertama (atau panjang string)
+        $depan  = substr($url, 0, $potong);
+        $sisa   = substr($url, $potong);
+        // Berjalur (`/…`, `../…`) atau berskema (`https:`, `mailto:`) → jangan disentuh.
+        if ($depan === '' || strpbrk($depan, '/:') !== false) {
+            return $url;
+        }
+        if (preg_match('/^[A-Za-z0-9_-]+\.php$/', $depan) !== 1) {
+            return $url;
+        }
+        $nama = substr($depan, 0, -4);
+        // `index.php` = akar aplikasi, bukan berkas tersendiri → `./` (benar dari alamat rapi mana pun).
+        return ($nama === 'index' ? './' : $nama) . $sisa;
+    }
+}
+
+if (!function_exists('rapikan_tautan_potong')) {
+    /**
+     * Rapikan nilai SATU atribut: hanya bila SELURUH nilainya berupa berkas `.php` di akar aplikasi
+     * (`ujian.php`, `ujian.php?id=3`). Nilai lain dikembalikan apa adanya oleh `tautan_rapi()`.
+     */
+    function rapikan_tautan_potong(string $isi): string
+    {
+        return tautan_rapi($isi);
+    }
+}
+
+if (!function_exists('rapikan_tautan_html')) {
+    /**
+     * Rapikan SELURUH tautan pada HTML halaman: nilai atribut (`href`, `src`, `action`, `data-url`,
+     * `data-endpoint`, …) dan teks berkutip di dalam blok `<script>`.
+     *
+     * Teks yang TAMPIL (paragraf, judul, panduan) sengaja TIDAK disentuh — menyebut nama berkas di
+     * penjelasan tetap boleh, dan mengubahnya bisa merusak kalimat.
+     */
+    function rapikan_tautan_html(string $html): string
+    {
+        if ($html === '' || strpos($html, '.php') === false) {
+            return $html;
+        }
+        // 1) Nilai atribut berkutip ganda (`href="ujian.php"`).
+        $html = (string) preg_replace_callback(
+            '/(=\s*")([^"]*)(")/',
+            static function (array $m): string {
+                return $m[1] . rapikan_tautan_potong($m[2]) . $m[3];
+            },
+            $html
+        );
+        // 2) Nilai atribut berkutip tunggal (`action='ujian.php'`).
+        $html = (string) preg_replace_callback(
+            "/(=\\s*')([^']*)(')/",
+            static function (array $m): string {
+                return $m[1] . rapikan_tautan_potong($m[2]) . $m[3];
+            },
+            $html
+        );
+        // 3) Teks berkutip di dalam blok <script> (mis. fetch('simpan_jawaban.php') atau {url: 'ujian.php'}).
+        $html = (string) preg_replace_callback(
+            '~<script\b[^>]*>.*?</script>~is',
+            static function (array $m): string {
+                return (string) preg_replace_callback(
+                    '~(["\'])([A-Za-z0-9_-]+\.php)((?:[?#][^"\']*)?)\1~',
+                    static fn(array $s): string => $s[1] . tautan_rapi($s[2] . $s[3]) . $s[1],
+                    $m[0]
+                );
+            },
+            $html
+        );
+        return $html;
+    }
+}
+
+if (!function_exists('rapikan_keluaran_tautan')) {
+    /**
+     * Penyaring keluaran halaman (dipasang sekali di `inc/init.php`).
+     *
+     * Hanya HTML yang dirapikan: keluaran biner (berkas `.docx` bank soal, CSV template impor, JSON
+     * `simpan_jawaban.php`) dilewati — baik karena `Content-Type`-nya bukan `text/html` maupun karena
+     * isinya mengandung byte NUL. Tanpa penjagaan ini berkas unduhan bisa ikut berubah dan rusak.
+     */
+    function rapikan_keluaran_tautan(string $isi): string
+    {
+        if ($isi === '' || strpos($isi, '.php') === false || strpos($isi, '<') === false) {
+            return $isi;
+        }
+        if (strpos($isi, "\0") !== false) {
+            return $isi;   // isi biner
+        }
+        foreach (headers_list() as $h) {
+            if (stripos($h, 'content-type:') === 0 && stripos($h, 'text/html') === false) {
+                return $isi;   // docx / CSV / JSON
+            }
+        }
+        return rapikan_tautan_html($isi);
+    }
 }
 
 function flash(string $pesan, string $tipe = 'ok'): void
@@ -118,6 +245,88 @@ function waktu_id(?string $dt): string
     return tanggal_id(substr($dt, 0, 10)) . ', ' . substr($dt, 11, 5);
 }
 
+// ------------------------------------------------------------------ ZONA WAKTU JADWAL UJIAN
+// Permintaan pemilik (v1.33.0): *"Untuk pengaturan jam tambahkan WIB, WIT, WITA agar menyesuaikan
+// dengan jam dimana lokasinya dan komputer masing-masing."*
+//
+// Jam ujian (`ujian.mulai`/`ujian.selesai`) SELALU tersimpan pada zona server (`UJIAN_ZONA_SIMPAN`
+// = WIB) — jangan mengubah arti kolomnya. `ujian.zona` hanya menandai zona yang dipakai operator
+// saat mengisi/membaca jam, sehingga tampilan bisa mengikuti lokasi tanpa mengubah pemeriksaan
+// jadwal. Semua penggeseran WAJIB lewat fungsi di bawah, jangan menulis `date()` sendiri di halaman.
+
+/** Daftar zona yang sah (kode => offset jam terhadap UTC). */
+function zona_ujian_list(): array
+{
+    return UJIAN_ZONA;
+}
+
+/** Kode zona yang sah; nilai kosong/tak dikenal -> zona simpan (WIB). */
+function zona_ujian_sah($zona): string
+{
+    $z = strtoupper(trim((string) $zona));
+    return array_key_exists($z, UJIAN_ZONA) ? $z : UJIAN_ZONA_SIMPAN;
+}
+
+/** Offset jam zona (mis. WITA -> 8). */
+function zona_ujian_offset(string $zona): int
+{
+    return (int) UJIAN_ZONA[zona_ujian_sah($zona)];
+}
+
+/** Label panjang untuk keterangan: WIB -> "WIB (UTC+7)". */
+function zona_ujian_label(string $zona): string
+{
+    $z = zona_ujian_sah($zona);
+    return $z . ' (UTC+' . zona_ujian_offset($z) . ')';
+}
+
+/** Zona pilihan pada baris ujian (baris lama tanpa zona -> WIB). */
+function ujian_zona(?array $ujian): string
+{
+    return zona_ujian_sah($ujian['zona'] ?? UJIAN_ZONA_SIMPAN);
+}
+
+/**
+ * Geser JAM-DINDING (wall clock) dari satu zona ke zona lain. WIB/WITA/WIT tidak memakai DST,
+ * jadi cukup beda offset tetap. Mengembalikan null bila tanggal kosong/tidak sah.
+ */
+function zona_geser(?string $dt, string $dari, string $ke): ?string
+{
+    $t = trim((string) $dt);
+    if ($t === '') {
+        return null;
+    }
+    $ts = strtotime($t);
+    if ($ts === false) {
+        return null;
+    }
+    $beda = (zona_ujian_offset($ke) - zona_ujian_offset($dari)) * 3600;
+    return date('Y-m-d H:i:s', $ts + $beda);
+}
+
+/** Jam tersimpan (WIB) -> jam pada zona tampilan. */
+function ujian_zona_ke_lokal(?string $dt, string $zona): ?string
+{
+    return zona_geser($dt, UJIAN_ZONA_SIMPAN, zona_ujian_sah($zona));
+}
+
+/** Jam yang DIKETIK pada zona tertentu -> jam tersimpan (WIB). */
+function ujian_zona_dari_lokal(?string $dt, string $zona): ?string
+{
+    return zona_geser($dt, zona_ujian_sah($zona), UJIAN_ZONA_SIMPAN);
+}
+
+/** "3 Desember 2026, 07:00 WITA" — jam tersimpan (WIB) ditampilkan pada zona ujian. */
+function waktu_zona_id(?string $dt, string $zona, bool $dengan_zona = true): string
+{
+    $z = zona_ujian_sah($zona);
+    $lokal = ujian_zona_ke_lokal($dt, $z);
+    if ($lokal === null) {
+        return '-';
+    }
+    return waktu_id($lokal) . ($dengan_zona ? ' ' . $z : '');
+}
+
 /** Nama hari Indonesia: 2026-03-14 -> Sabtu (dipakai lembar cetak daftar hadir & berita acara). */
 function hari_id(?string $ymd): string
 {
@@ -206,6 +415,8 @@ function ikon(string $nama, int $size = 18): string
         'buku'      => '<path d="M4 4h7v16H4zm9 0h7v16h-7zm2 3v10h3V7z"/>',
         'website'   => '<path d="M3 4h18v16H3zm2 2v12h14V6zm2 2h6v5H7zm8 .5h4V10h-4zm0 5h4v2h-4zM7 15h8v2H7z"/>',
         'cari'      => '<path d="M10 3a7 7 0 1 0 4.24 12.57l4.1 4.1 1.41-1.42-4.1-4.1A7 7 0 0 0 10 3m0 2a5 5 0 1 1 0 10 5 5 0 0 1 0-10"/>',
+        // Ikon "kamera" untuk tombol AMBIL PAS FOTO DARI e-GURU (v1.38.0).
+        'foto'      => '<path d="M9 3h6l1.6 2H21v16H3V5h4.4zM12 8.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9"/>',
         // Ikon "rumah" untuk tombol kembali ke HALAMAN UTAMA SUPER ADMIN (permintaan pemilik).
         'home'      => '<path d="M12 3 2 11h3v10h5v-6h4v6h5V11h3z"/>',
     ];
@@ -712,6 +923,23 @@ function sesi_berjalan(?int $siswaId = null): ?array
     }
     return one('SELECT * FROM sesi_ujian WHERE siswa_id = ? AND status = ? ORDER BY id DESC LIMIT 1',
         [$sw, 'mengerjakan']);
+}
+
+/**
+ * Sesi ujian masih berlangsung? = status 'mengerjakan' DAN belum punya waktu selesai.
+ *
+ * Satu tempat aturan ini dipakai halaman pemantauan peserta (`pantau_ujian.php`) supaya label
+ * "Sedang ujian"/"Selesai" tidak pernah berbeda dengan keadaan sebenarnya (sesi yang sudah
+ * dikumpulkan bisa saja masih berstatus 'mengerjakan' bila penutupan terputus).
+ */
+function sesi_sedang_ujian(?array $sesi): bool
+{
+    if (!$sesi) {
+        return false;
+    }
+    $status = strtolower(trim((string) ($sesi['status'] ?? '')));
+    $selesai = trim((string) ($sesi['selesai'] ?? ''));
+    return $status === 'mengerjakan' && $selesai === '';
 }
 
 /**
@@ -1319,6 +1547,26 @@ function ujian_kelas_ids(int $ujianId): array
     return $out;
 }
 
+/**
+ * Nama kelas sasaran sebuah ujian dalam SATU baris teks ("VII-A, VII-B").
+ *
+ * Dipakai daftar Rekap Hasil Ujian (`hasil.php`) supaya kolom Kelas tiap ujian berasal dari SATU
+ * tempat (jangan menyusun query `ujian_kelas` sendiri di halaman). Ujian tanpa kelas sasaran → "-".
+ */
+function ujian_kelas_teks(int $ujianId): string
+{
+    if ($ujianId <= 0 || sekolah_id() <= 0) {
+        return '-';
+    }
+    $nama = [];
+    foreach (all('SELECT k.nama FROM ujian_kelas uk JOIN kelas k ON k.id = uk.kelas_id
+            WHERE uk.ujian_id = ? ORDER BY k.urutan, k.nama', [$ujianId]) as $r) {
+        $rapi = kelas_nama_rapi((string) $r['nama']);
+        $nama[] = $rapi !== '' ? $rapi : (string) $r['nama'];
+    }
+    return $nama ? implode(', ', $nama) : '-';
+}
+
 /** Urutan tampilan soal bagi seorang siswa (acak bila ujian disetel acak). */
 function soal_urut_untuk(int $ujianId, array $ujian, int $seed): array
 {
@@ -1819,6 +2067,82 @@ function analisis_butir(int $ujianId): array
 }
 
 /** Ringkasan statistik nilai sebuah ujian (kelompok: kelas). */
+/**
+ * SKOR URAIAN/Essai setiap peserta — total skor yang DIBERIKAN untuk soal uraian
+ * (termasuk hasil koreksi guru).
+ *
+ * Permintaan pemilik (v1.34.0): *"Tambahkan total Score Uraian/Essai yang diberikan oleh guru
+ * (hasil koreksi guru)."* — kolom ini melengkapi "Benar/Salah/Kosong" yang hanya menghitung
+ * butir objektif.
+ *
+ * Mengembalikan peta `sesi_id => ['skor', 'maks', 'butir', 'dikoreksi', 'ada']`:
+ *  - `maks`      = jumlah skor maksimum SELURUH soal uraian ujian itu (0 = ujian tanpa uraian)
+ *  - `skor`      = jumlah skor butir uraian yang DIJAWAB: skor yang ditetapkan guru bila ada
+ *                  (`jawaban.manual = 1`), selain itu hasil penilaian otomatis kata kunci.
+ *                  Aturannya SAMA dengan `sesi_hitung()` supaya kolom ini tidak pernah berbeda
+ *                  dengan Nilai; jawaban kosong tidak menambah skor.
+ *  - `dikoreksi` = banyaknya butir yang skornya ditetapkan sendiri oleh guru.
+ *
+ * Satu kueri untuk semua sesi (bukan per baris) — jangan menulis kueri `jawaban` di halaman.
+ */
+function skor_uraian_peta(int $ujianId, array $sesiIds): array
+{
+    $hasil = [];
+    foreach ($sesiIds as $sid) {
+        $hasil[(int) $sid] = ['skor' => 0.0, 'maks' => 0.0, 'butir' => 0, 'dikoreksi' => 0, 'ada' => false];
+    }
+    if (!$hasil || $ujianId <= 0) {
+        return $hasil;
+    }
+
+    $soalUraian = [];
+    foreach (all("SELECT * FROM soal WHERE ujian_id = ? AND jenis = 'uraian' ORDER BY urutan, id", [$ujianId]) as $s) {
+        $soalUraian[(int) $s['id']] = soal_lengkap($s);
+    }
+    $maks = 0.0;
+    foreach ($soalUraian as $s) {
+        $maks += (float) $s['skor'];
+    }
+    foreach ($hasil as $sid => $v) {
+        $hasil[$sid]['maks'] = round($maks, 4);
+        $hasil[$sid]['butir'] = count($soalUraian);
+        $hasil[$sid]['ada'] = $soalUraian !== [];
+    }
+    if (!$soalUraian) {
+        return $hasil;
+    }
+
+    $ids = array_keys($hasil);
+    $soalIds = array_keys($soalUraian);
+    $tandaSesi = implode(',', array_fill(0, count($ids), '?'));
+    $tandaSoal = implode(',', array_fill(0, count($soalIds), '?'));
+    $rows = all("SELECT sesi_id, soal_id, jawaban, skor, manual FROM jawaban
+                 WHERE sesi_id IN ($tandaSesi) AND soal_id IN ($tandaSoal)",
+        array_merge($ids, $soalIds));
+
+    foreach ($rows as $r) {
+        $sid = (int) $r['sesi_id'];
+        $soalId = (int) $r['soal_id'];
+        if (!isset($hasil[$sid], $soalUraian[$soalId])) {
+            continue;
+        }
+        // Jawaban kosong tidak menambah skor (sama seperti sesi_hitung()).
+        if (jawaban_nilai_mentah($r['jawaban'] ?? null) === null) {
+            continue;
+        }
+        if ((int) $r['manual'] === 1) {
+            $hasil[$sid]['skor'] += (float) $r['skor'];
+            $hasil[$sid]['dikoreksi']++;
+        } else {
+            $hasil[$sid]['skor'] += (float) soal_nilai($soalUraian[$soalId], jawaban_nilai_mentah($r['jawaban']), $sid)['skor'];
+        }
+    }
+    foreach ($hasil as $sid => $v) {
+        $hasil[$sid]['skor'] = round($v['skor'], 4);
+    }
+    return $hasil;
+}
+
 function ringkas_nilai(int $ujianId, ?int $kelasId = null): array
 {
     $sql = "SELECT su.id, su.nilai, su.status, su.perlu_koreksi, su.benar, su.salah, su.kosong,
@@ -1834,6 +2158,18 @@ function ringkas_nilai(int $ujianId, ?int $kelasId = null): array
     }
     $sql .= ' ORDER BY su.nilai DESC, sw.nama';
     $rows = all($sql, $p);
+
+    // v1.34.0: tempelkan SKOR URAIAN/Essai tiap peserta (permintaan pemilik) supaya halaman
+    // Daftar Nilai & lembar cetak tidak perlu menghitung/me-query sendiri.
+    $uraian = skor_uraian_peta($ujianId, array_map(fn($r) => (int) $r['id'], $rows));
+    foreach ($rows as &$baris) {
+        $u = $uraian[(int) $baris['id']] ?? ['skor' => 0.0, 'maks' => 0.0, 'butir' => 0, 'dikoreksi' => 0, 'ada' => false];
+        $baris['uraian_skor'] = (float) $u['skor'];
+        $baris['uraian_maks'] = (float) $u['maks'];
+        $baris['uraian_butir'] = (int) $u['butir'];
+        $baris['uraian_dikoreksi'] = (int) $u['dikoreksi'];
+    }
+    unset($baris);
 
     $nilai = array_map(fn($r) => (float) $r['nilai'], $rows);
     $n = count($nilai);
@@ -1980,6 +2316,9 @@ function ujian_jadwal(?array $ujian): array
     }
     $mulai = trim((string) ($ujian['mulai'] ?? ''));
     $selesai = trim((string) ($ujian['selesai'] ?? ''));
+    // v1.33.0: pesan jadwal ditampilkan pada ZONA UJIAN (WIB/WITA/WIT) — jam yang tersimpan tetap
+    // pada zona server sehingga perbandingan waktu tidak berubah.
+    $zona = ujian_zona($ujian);
     if ((string) $ujian['status'] !== 'aktif') {
         return ['keadaan' => 'tutup', 'pesan' => 'Ujian belum diaktifkan operator.', 'mulai' => $mulai ?: null, 'selesai' => $selesai ?: null];
     }
@@ -1987,13 +2326,13 @@ function ujian_jadwal(?array $ujian): array
     if ($mulai !== '') {
         $ts = strtotime($mulai);
         if ($ts !== false && $kini < $ts) {
-            return ['keadaan' => 'belum', 'pesan' => 'Ujian dibuka ' . waktu_id($mulai) . '.', 'mulai' => $mulai, 'selesai' => $selesai ?: null];
+            return ['keadaan' => 'belum', 'pesan' => 'Ujian dibuka ' . waktu_zona_id($mulai, $zona) . '.', 'mulai' => $mulai, 'selesai' => $selesai ?: null];
         }
     }
     if ($selesai !== '') {
         $ts = strtotime($selesai);
         if ($ts !== false && $kini > $ts) {
-            return ['keadaan' => 'tutup', 'pesan' => 'Jadwal ujian sudah berakhir (' . waktu_id($selesai) . ').', 'mulai' => $mulai ?: null, 'selesai' => $selesai];
+            return ['keadaan' => 'tutup', 'pesan' => 'Jadwal ujian sudah berakhir (' . waktu_zona_id($selesai, $zona) . ').', 'mulai' => $mulai ?: null, 'selesai' => $selesai];
         }
     }
     if ($mulai === '' && $selesai === '') {
@@ -2021,9 +2360,13 @@ function ujian_jadwal_teks(?array $ujian): array
     $mulai = trim((string) ($ujian['mulai'] ?? ''));
     $selesai = trim((string) ($ujian['selesai'] ?? ''));
     $durasi = (int) ($ujian['durasi'] ?? 0);
-    $acuan = $mulai !== '' ? substr($mulai, 0, 10) : date('Y-m-d');
-    $jamMulai = $mulai !== '' ? substr($mulai, 11, 5) : '';
-    $jamSelesai = $selesai !== '' ? substr($selesai, 11, 5) : '';
+    // v1.33.0: lembar cetak memakai jam & tanggal pada ZONA UJIAN (lihat catatan zona di atas).
+    $zona = ujian_zona($ujian);
+    $mulaiLokal = ujian_zona_ke_lokal($mulai !== '' ? $mulai : null, $zona);
+    $selesaiLokal = ujian_zona_ke_lokal($selesai !== '' ? $selesai : null, $zona);
+    $acuan = $mulaiLokal !== null ? substr($mulaiLokal, 0, 10) : date('Y-m-d');
+    $jamMulai = $mulaiLokal !== null ? substr($mulaiLokal, 11, 5) : '';
+    $jamSelesai = $selesaiLokal !== null ? substr($selesaiLokal, 11, 5) : '';
     if ($jamMulai !== '' && $jamSelesai !== '') {
         $jam = $jamMulai . ' - ' . $jamSelesai;
     } elseif ($jamMulai !== '') {
@@ -2038,6 +2381,7 @@ function ujian_jadwal_teks(?array $ujian): array
         'jam' => $jam,
         'jam_mulai' => $jamMulai,
         'jam_selesai' => $jamSelesai,
+        'zona' => $zona,
         'terjadwal' => $mulai !== '',
     ];
 }

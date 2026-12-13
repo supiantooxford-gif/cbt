@@ -42,7 +42,7 @@ q("UPDATE soal SET gambar = ? WHERE id = (SELECT MIN(id) FROM soal WHERE ujian_i
 echo "keadaan uji siap: token=UJI123, 1 soal bergambar\n";'
 
 # 3) Server aplikasi
-php -d extension=pdo -d extension=pdo_sqlite -S "127.0.0.1:$PORT" -t "$KERJA" > /tmp/cbt_gambar_ui.log 2>&1 &
+php -d extension=pdo -d extension=pdo_sqlite -S "127.0.0.1:$PORT" -t "$KERJA" "$DIR/../cbt_router.php" > /tmp/cbt_gambar_ui.log 2>&1 &
 SRV=$!
 trap 'kill $SRV 2>/dev/null || true' EXIT
 for i in $(seq 1 25); do curl -s -o /dev/null "$BASE/login.php" && break; sleep 0.4; done

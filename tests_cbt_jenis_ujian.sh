@@ -43,7 +43,7 @@ if [ -z "${1:-}" ]; then
   rm -f "$KERJA"/data/cbt.sqlite* "$KERJA"/data/.schema_ok
   mkdir -p "$KERJA/data/sessions"; chmod 777 "$KERJA/data" "$KERJA/data/sessions" 2>/dev/null || true
   CBT_DB_FILE="$KERJA/data/cbt.sqlite" php -d extension=pdo -d extension=pdo_sqlite "$KERJA/fixture_cbt.php" >/dev/null
-  php -d extension=pdo -d extension=pdo_sqlite -S "127.0.0.1:$PORT" -t "$KERJA" > "/tmp/cbt_jenis_srv_$$.log" 2>&1 &
+  php -d extension=pdo -d extension=pdo_sqlite -S "127.0.0.1:$PORT" -t "$KERJA" "$DIR/../cbt_router.php" > "/tmp/cbt_jenis_srv_$$.log" 2>&1 &
   SRV_PID=$!
   for _i in $(seq 1 25); do
     curl -s -o /dev/null "http://127.0.0.1:$PORT/login.php" && break
@@ -113,7 +113,7 @@ cari2 "$HAL" 'diatur Super Admin pada menu' "halaman guru menjelaskan daftar dia
 echo "== 2. Menu & halaman Super Admin =="
 curl -s -b "$JS" -c "$JS" -o /dev/null "$BASE/index.php?keluar=1"
 HOME=$(curl -s -b "$JS" -c "$JS" "$BASE/index.php")
-cari2 "$HOME" 'jenis_ujian.php' "sidebar Super Admin memuat menu Jenis Penilaian"
+cari2 "$HOME" 'jenis_ujian' "sidebar Super Admin memuat menu Jenis Penilaian"
 cari2 "$HOME" 'Jenis Penilaian' "label menu 'Jenis Penilaian' tampil"
 KODE=$(curl -s -b "$JS" -c "$JS" -o /tmp/cbt_ju_page.html -w '%{http_code}' "$BASE/jenis_ujian.php")
 cek "halaman jenis_ujian.php dibuka Super Admin (200)" "$KODE" "200"
@@ -248,9 +248,9 @@ cek "POST operator (tanpa hak) 403" \
      --data-urlencode 'nama=Operator Nakal' "$BASE/jenis_ujian.php")" "403"
 cek "nama 'Operator Nakal' tidak masuk daftar" \
   "$(sql "SELECT CASE WHEN nilai LIKE '%Operator Nakal%' THEN 'ya' ELSE 'TIDAK' END FROM app_pengaturan WHERE kunci='jenis_ujian'")" "TIDAK"
-tidakk "$(curl -s -b "$JO" -c "$JO" "$BASE/index.php")" 'jenis_ujian.php' \
+tidakk "$(curl -s -b "$JO" -c "$JO" "$BASE/index.php")" 'jenis_ujian' \
   "operator tidak melihat menu Jenis Penilaian di sidebar"
-tidakk "$(curl -s -b "$JG" -c "$JG" "$BASE/index.php")" 'jenis_ujian.php' \
+tidakk "$(curl -s -b "$JG" -c "$JG" "$BASE/index.php")" 'jenis_ujian' \
   "guru tidak melihat menu Jenis Penilaian di sidebar"
 
 echo "== 10. Tingkat APLIKASI: berlaku untuk semua sekolah =="

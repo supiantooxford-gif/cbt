@@ -1010,6 +1010,17 @@ function eguru_tarik(): array
         }
     }
 
+    // ---- 5b. PAS FOTO SISWA (v1.38.0) --------------------------------------------------
+    // Permintaan pemilik: pas foto pada Kartu Peserta Ujian diambil dari pas foto siswa yang
+    // diunggah di akun e-GURU masing-masing lembaga. Penyalinan dilakukan SETIAP penarikan
+    // supaya foto yang menyusul diunggah di e-GURU tidak perlu langkah tambahan (tombol
+    // "Ambil Pas Foto dari e-GURU" pada lembar kartu tetap dapat dipakai kapan saja).
+    // ⚠️ Fungsi ini hanya menyalin URL CDN ke `siswa.foto` CBT — tidak ada berkas gambar yang
+    // disimpan CBT sendiri, dan foto e-GURU yang kosong tidak mengosongkan foto CBT.
+    $pasfoto = eguru_pasfoto_tarik($sid, $esid);
+    $hasil['pasfoto_diperbarui'] = (int) ($pasfoto['diperbarui'] ?? 0);
+    $hasil['pasfoto_eguru'] = (int) ($pasfoto['foto_eguru'] ?? 0);
+
     // ---- 6. Catat jejak penarikan (dipakai halaman Tarik Data untuk keterangan
     //         "Sudah ditarik" / "Belum ditarik" — realtime, bukan tebakan dari jumlah data).
     q('UPDATE sekolah SET eguru_id = ?, eguru_tarik = ? WHERE id = ?', [$esid, $now, $sid]);
@@ -1048,4 +1059,170 @@ function eguru_tarik_aman(): array
         db()->exec('ROLLBACK');
         return ['galat' => 'Penarikan data gagal di tengah proses — tidak ada data yang disimpan.'];
     }
+}
+
+// ======================================================================================
+// PAS FOTO SISWA DARI e-GURU (v1.38.0)
+//
+// Permintaan pemilik: *"Pada yang ditandai warna merah tambahkan fitur tambahkan pas foto.
+// Pas foto diambil dari pas foto siswa yang diunggah di akun e-Guru masing-masing lembaga."*
+//
+// SUMBER TUNGGAL pas foto = `siswa.foto` pada basis data e-GURU (diisi guru/operator lewat
+// Data Siswa → Tambah/Ubah Data Siswa; isinya URL CDN media proxy platform). CBT TIDAK
+// menyimpan berkas gambar sendiri: yang disalin HANYA alamat URL-nya ke `siswa.foto` CBT,
+// lalu kotak foto pada Kartu Peserta Ujian memakainya.
+// ======================================================================================
+
+/**
+ * URL pas foto yang SAH dipakai pada kartu ujian — hanya http/https (CDN platform).
+ * Nilai lain (`javascript:`, `data:`, teks kosong) dianggap "belum punya foto".
+ */
+function eguru_pasfoto_url($url): ?string
+{
+    $u = trim((string) ($url ?? ''));
+    if ($u === '') {
+        return null;
+    }
+    return preg_match('#^https?://#i', $u) === 1 ? $u : null;
+}
+
+/**
+ * Lembaga e-GURU yang berpasangan dengan sebuah sekolah CBT.
+ * Urutan: kolom `sekolah.eguru_id` (hasil penarikan sebelumnya) → NAMA yang dinormalkan.
+ *
+ * @param array $cbtSekolah baris tabel `sekolah` CBT
+ */
+function eguru_lembaga_untuk_sekolah(array $cbtSekolah): ?array
+{
+    $eid = (int) ($cbtSekolah['eguru_id'] ?? 0);
+    if ($eid > 0) {
+        $r = eguru_one('SELECT id, nama FROM sekolah WHERE id = ?', [$eid]);
+        if ($r) {
+            return $r;
+        }
+    }
+    return eguru_sekolah_cari((string) ($cbtSekolah['nama'] ?? ''));
+}
+
+/**
+ * SALIN PAS FOTO SISWA dari e-GURU ke CBT (sekolah dalam konteks).
+ *
+ * Pencocokan siswa memakai urutan yang sama dengan penarikan data: **NIS → NISN → NAMA**
+ * (dinormalkan huruf kecil). Foto pada e-GURU selalu menjadi sumber kebenaran: bila fotonya
+ * berbeda dengan yang ada di CBT, nilai CBT DIPERBARUI. Foto e-GURU yang kosong TIDAK
+ * menghapus foto CBT (tidak ada operasi destruktif).
+ *
+ * @param int      $cbtSekolahId   id sekolah CBT dalam konteks (WAJIB — anti-IDOR)
+ * @param int|null $eguruSekolahId id lembaga e-GURU (bila sudah diketahui; null = dicari)
+ *
+ * @return array{ok:bool,galat:string,lembaga:string,esid:int,diperbarui:int,sama:int,
+ *               tanpa_pasangan:int,foto_eguru:int,tanpa_foto:int,siswa:int,berfoto:int}
+ */
+function eguru_pasfoto_tarik(int $cbtSekolahId, ?int $eguruSekolahId = null): array
+{
+    $hasil = [
+        'ok' => false, 'galat' => '', 'lembaga' => '', 'esid' => 0,
+        'diperbarui' => 0, 'sama' => 0, 'tanpa_pasangan' => 0,
+        'foto_eguru' => 0, 'tanpa_foto' => 0, 'siswa' => 0, 'berfoto' => 0,
+    ];
+    if ($cbtSekolahId <= 0) {
+        $hasil['galat'] = 'Sekolah/madrasah dalam konteks belum dipilih.';
+        return $hasil;
+    }
+    $cbtSekolah = one('SELECT * FROM sekolah WHERE id = ?', [$cbtSekolahId]);
+    if (!$cbtSekolah) {
+        $hasil['galat'] = 'Sekolah/madrasah tidak ditemukan.';
+        return $hasil;
+    }
+    if (!eguru_tersedia()) {
+        $hasil['galat'] = eguru_galat();
+        return $hasil;
+    }
+    $eg = null;
+    if ($eguruSekolahId !== null && $eguruSekolahId > 0) {
+        $eg = eguru_one('SELECT id, nama FROM sekolah WHERE id = ?', [$eguruSekolahId]);
+    }
+    if (!$eg) {
+        $eg = eguru_lembaga_untuk_sekolah($cbtSekolah);
+    }
+    if (!$eg) {
+        $hasil['galat'] = 'Lembaga "' . (string) ($cbtSekolah['nama'] ?? '') . '" belum ada di aplikasi '
+            . 'e-GURU, sehingga pas foto siswanya tidak dapat diambil.';
+        return $hasil;
+    }
+    $esid = (int) $eg['id'];
+    $hasil['esid'] = $esid;
+    $hasil['lembaga'] = (string) $eg['nama'];
+
+    // ---- peta siswa CBT (satu kueri; dipakai berulang) --------------------------------
+    $peta = ['nis' => [], 'nisn' => [], 'nama' => [], 'foto' => []];
+    foreach (all('SELECT id, nis, nisn, nama, foto FROM siswa WHERE sekolah_id = ?', [$cbtSekolahId]) as $r) {
+        $id = (int) $r['id'];
+        $peta['foto'][$id] = trim((string) ($r['foto'] ?? ''));
+        $nis = trim((string) ($r['nis'] ?? ''));
+        if ($nis !== '' && !isset($peta['nis'][$nis])) {
+            $peta['nis'][$nis] = $id;
+        }
+        $nisn = trim((string) ($r['nisn'] ?? ''));
+        if ($nisn !== '' && !isset($peta['nisn'][$nisn])) {
+            $peta['nisn'][$nisn] = $id;
+        }
+        $kunci = bawah(trim((string) ($r['nama'] ?? '')));
+        if ($kunci !== '' && !isset($peta['nama'][$kunci])) {
+            $peta['nama'][$kunci] = $id;
+        }
+    }
+    $hasil['siswa'] = count($peta['foto']);
+
+    // ---- rencana pembaruan: cocokkan siswa e-GURU yang PUNYA foto ---------------------
+    $rencana = [];
+    foreach (eguru_all('SELECT nis, nisn, nama, foto FROM siswa WHERE sekolah_id = ?', [$esid]) as $s) {
+        $url = eguru_pasfoto_url($s['foto'] ?? null);
+        if ($url === null) {
+            $hasil['tanpa_foto']++;
+            continue;
+        }
+        $hasil['foto_eguru']++;
+        $id = 0;
+        $nis = trim((string) ($s['nis'] ?? ''));
+        if ($nis !== '' && isset($peta['nis'][$nis])) {
+            $id = (int) $peta['nis'][$nis];
+        }
+        if ($id === 0) {
+            $nisn = trim((string) ($s['nisn'] ?? ''));
+            if ($nisn !== '' && isset($peta['nisn'][$nisn])) {
+                $id = (int) $peta['nisn'][$nisn];
+            }
+        }
+        if ($id === 0) {
+            $kunci = bawah(trim((string) ($s['nama'] ?? '')));
+            if ($kunci !== '' && isset($peta['nama'][$kunci])) {
+                $id = (int) $peta['nama'][$kunci];
+            }
+        }
+        if ($id === 0 || isset($rencana[$id])) {
+            if ($id === 0) {
+                $hasil['tanpa_pasangan']++;
+            }
+            continue;
+        }
+        $rencana[$id] = $url;
+    }
+
+    // ---- tulis hanya bila berbeda ------------------------------------------------------
+    foreach ($rencana as $id => $url) {
+        if (($peta['foto'][$id] ?? '') === $url) {
+            $hasil['sama']++;
+            continue;
+        }
+        q('UPDATE siswa SET foto = ? WHERE id = ? AND sekolah_id = ?', [$url, $id, $cbtSekolahId]);
+        $hasil['diperbarui']++;
+    }
+    $hasil['berfoto'] = (int) val(
+        'SELECT COUNT(*) FROM siswa WHERE sekolah_id = ? AND foto IS NOT NULL AND TRIM(foto) <> ?',
+        [$cbtSekolahId, ''],
+        0
+    );
+    $hasil['ok'] = true;
+    return $hasil;
 }

@@ -46,7 +46,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $nSiswa = (int) $hasil['siswa_baru'] + (int) $hasil['siswa_diperbarui'];
         $aksi = ((int) $hasil['guru_baru'] > 0 || (int) $hasil['siswa_baru'] > 0)
             ? 'berhasil ditarik' : 'diperbarui';
-        flash($nGuru . ' data guru & ' . $nSiswa . ' data siswa dari e-GURU ' . $aksi . '.', 'ok');
+        // v1.38.0: pas foto siswa ikut disalin dari e-GURU (dipakai Kartu Peserta Ujian).
+        $nFoto = (int) ($hasil['pasfoto_diperbarui'] ?? 0);
+        flash($nGuru . ' data guru & ' . $nSiswa . ' data siswa dari e-GURU ' . $aksi
+            . ($nFoto > 0 ? ' — termasuk ' . $nFoto . ' pas foto siswa.' : '.'), 'ok');
         eguru_hasil_simpan($hasil);
     }
     redirect('tarik_eguru.php');

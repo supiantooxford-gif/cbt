@@ -50,7 +50,7 @@ const opsiJenis = (page) => page.$$eval('#jenis_ujian option', (o) => o.map((x) 
   cek('menu "Jenis Penilaian" ada di sidebar', await menu.count(), 1);
   benar('menu terlihat', await menu.isVisible());
   await Promise.all([p1.waitForNavigation(), menu.click()]);
-  benar('menu membuka halaman jenis_ujian.php', p1.url().includes('/jenis_ujian.php'));
+  benar('menu membuka halaman jenis_ujian (alamat rapi)', p1.url().includes('/jenis_ujian'));
 
   console.log('== 2. Daftar jenis penilaian bawaan ==');
   const tabel = p1.locator('#tblJenisUjian');

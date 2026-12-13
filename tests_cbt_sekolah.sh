@@ -31,7 +31,7 @@ if [ -z "${1:-}" ]; then
   rm -f "$KERJA"/data/cbt.sqlite* "$KERJA"/data/.schema_ok
   mkdir -p "$KERJA/data/sessions"; chmod 777 "$KERJA/data" "$KERJA/data/sessions" 2>/dev/null || true
   CBT_DB_FILE="$KERJA/data/cbt.sqlite" php -d extension=pdo -d extension=pdo_sqlite "$KERJA/fixture_cbt.php" >/dev/null
-  php -d extension=pdo -d extension=pdo_sqlite -S "127.0.0.1:$PORT" -t "$KERJA" > "/tmp/cbt_uji_srv_$$.log" 2>&1 &
+  php -d extension=pdo -d extension=pdo_sqlite -S "127.0.0.1:$PORT" -t "$KERJA" "$DIR/../cbt_router.php" > "/tmp/cbt_uji_srv_$$.log" 2>&1 &
   SRV_PID=$!
   for _i in $(seq 1 25); do
     curl -s -o /dev/null "http://127.0.0.1:$PORT/login.php" && break
@@ -66,10 +66,10 @@ masuk(){
 echo "== 1. Sekolah baru dibuat Super Admin (v1.14.0: pendaftaran mandiri DIHAPUS) =="
 # Permintaan pemilik: halaman pendaftaran (`daftar.php`) dan peninjauannya (`pendaftaran.php`)
 # dihapus — seluruh data ditarik dari e-GURU. Sekolah kini hanya dibuat Super Admin.
-cek "daftar.php sudah tidak ada (404)" \
-  "$(curl -s -o /dev/null -w '%{http_code}' "$BASE/daftar.php")" "404"
-cek "pendaftaran.php sudah tidak ada (404)" \
-  "$(curl -s -o /dev/null -w '%{http_code}' "$BASE/pendaftaran.php")" "404"
+cek "daftar.php sudah tidak ada (302 ke halaman masuk, seperti server produksi)" \
+  "$(curl -s -o /dev/null -w '%{http_code}' "$BASE/daftar.php")" "302"
+cek "pendaftaran.php sudah tidak ada (302 ke halaman masuk, seperti server produksi)" \
+  "$(curl -s -o /dev/null -w '%{http_code}' "$BASE/pendaftaran.php")" "302"
 JS=/tmp/cbt_s.jar
 masuk "$JS" admin admin123
 T=$(csrf "$JS" akun.php)
@@ -141,7 +141,7 @@ PHP
 JOP=/tmp/cbt_op.jar
 masuk "$JOP" operator1 sandi12345
 H=$(curl -s -b "$JOP" -o /dev/null -w '%{http_code} %{redirect_url}' "$BASE/index.php")
-cari2 "$H" "aktivasi.php" "sekolah kedaluwarsa dialihkan ke halaman aktivasi"
+cari2 "$H" "aktivasi" "sekolah kedaluwarsa dialihkan ke halaman aktivasi (alamat rapi)"
 H=$(curl -s -b "$JOP" -o /dev/null -w '%{http_code}' "$BASE/guru.php")
 cek "halaman lain ikut terkunci (302)" "$H" "302"
 H=$(curl -s -b "$JOP" -o /tmp/akt.html -w '%{http_code}' "$BASE/aktivasi.php")
@@ -160,7 +160,7 @@ T=$(csrf "$JOP" aktivasi.php)
 RENDAH=$(printf '%s' "$KODE" | tr 'A-Z' 'a-z' | sed 's/\(....\)/\1 /g')
 H=$(curl -s -b "$JOP" -c "$JOP" -o /dev/null -w '%{http_code} %{redirect_url}' -d "csrf=$T" -d 'aksi=aktifkan' \
     --data-urlencode "kode=$RENDAH" "$BASE/aktivasi.php")
-cari2 "$H" "aktivasi.php" "aktivasi berhasil (dialihkan)"
+cari2 "$H" "aktivasi" "aktivasi berhasil (dialihkan, alamat rapi)"
 cek "keadaan sekolah menjadi aktif" "$(sql "SELECT aktivasi FROM sekolah WHERE id=$S1")" "aktif"
 H=$(curl -s -b "$JOP" -o /dev/null -w '%{http_code}' "$BASE/guru.php")
 cek "setelah aktivasi halaman terbuka lagi (200)" "$H" "200"

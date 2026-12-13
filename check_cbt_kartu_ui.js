@@ -1,12 +1,13 @@
 /* =====================================================================================
-   Uji tampilan KARTU PESERTA UJIAN (Playwright) — desain v1.29.0 (biru navy + gelombang):
+   Uji tampilan KARTU PESERTA UJIAN (Playwright) — desain v1.36.0 (pita kuning + tosca):
    - 🚨 TIDAK ADA kartu yang terpotong saat dicetak: setiap lembar = 1 halaman A4 berisi
      8 kartu (2 kolom × 4 baris), dan tidak ada kartu yang melewati tepi lembarnya.
-   - Desain: pita navy + gelombang (atas & bawah), logo + nama lembaga, judul besar
-     "KARTU PESERTA UJIAN", subjudul semester/tahun ajaran, FOTO BULAT, isian
-     "label : nilai" bergaris titik-titik.
+   - Desain (persis contoh pemilik): pita KUNING (#F6CE43) bersegi miring + TOSCA (#3E97AC)
+     di tepi atas & bawah, logo + nama lembaga + alamat pada bagian kuning, semester/tahun
+     ajaran (putih) pada bagian tosca, FOTO bersudut bulat berbingkai tosca, judul besar
+     "KARTU PESERTA UJIAN" tosca, isian "label : nilai" bergaris bawah PADAT.
    - Isi kartu TETAP sama: Nama, Jenis Kelamin, Kelas, Akun, Password (sandi tampil).
-   - Barcode QR data siswa di kanan bawah, di dalam kartu.
+   - Barcode QR data siswa di bawah foto, di dalam kartu dan TIDAK menimpa pita bawah.
    - Isi kartu tidak meluap/bertumpuk (badan vs kaki) dan nilai tidak terpotong elipsis.
    - Jumlah halaman PDF = jumlah lembar (bukan jumlah kartu).
    Jalankan lewat: bash check_cbt_kartu_ui.sh
@@ -38,16 +39,20 @@ async function ukurCetak(page) {
       const kartu = [...l.querySelectorAll('.ku-kartu')].map((k) => {
         const r = k.getBoundingClientRect();
         const d = k.querySelector('.ku-dalam');
-        const badan = k.querySelector('.ku-badan').getBoundingClientRect();
-        const kaki = k.querySelector('.ku-kaki').getBoundingClientRect();
+        const pitaBawah = k.querySelector('.ku-pita-bawah').getBoundingClientRect();
         const qr = k.querySelector('.ku-qr-kotak').getBoundingClientRect();
+        // Isi terbawah kartu: foto/QR (kiri) atau catatan (kanan) — tidak boleh menyentuh pita bawah.
+        const isiBawah = Math.max(
+          k.querySelector('.ku-foto').getBoundingClientRect().bottom,
+          qr.bottom,
+          k.querySelector('.ku-catatan').getBoundingClientRect().bottom);
         const nilai = [...k.querySelectorAll('.ku-isian .ku-nilai')].map((e) => e.scrollWidth - e.clientWidth);
         return {
           x: (r.left - lr.left) / MM, y: (r.top - lr.top) / MM,
           w: r.width / MM, h: r.height / MM,
           kanan: (r.right - lr.left) / MM, bawah: (r.bottom - lr.top) / MM,
           luapIsi: d.scrollHeight - d.clientHeight,
-          tumpang: Math.max(0, (badan.bottom - kaki.top) / MM),
+          tumpang: Math.max(0, (isiBawah - pitaBawah.top) / MM),
           qrDalam: qr.bottom <= r.bottom + 0.5 && qr.right <= r.right + 0.5,
           nilaiTerpotong: nilai.filter((v) => v > 1).length,
         };
@@ -141,35 +146,53 @@ async function ukurCetak(page) {
     return !!i && i.complete && i.naturalWidth > 0;
   });
   benar('berkas logo benar-benar termuat', logoTerlihat);
+  const posisiKepala = await page.evaluate(() => {
+    const MM = 96 / 25.4;
+    const k = document.querySelector('.ku-kartu').getBoundingClientRect();
+    const p = document.querySelector('.ku-pita-atas').getBoundingClientRect();
+    const s = document.querySelector('.ku-sekolah').getBoundingClientRect();
+    const u = document.querySelector('.ku-kepala-ujian').getBoundingClientRect();
+    return { namaBawah: (s.bottom - p.bottom) / MM, ujianBawah: (u.bottom - p.bottom) / MM,
+      ujianKanan: (k.right - u.right) / MM };
+  });
+  benar('nama lembaga tercetak di dalam pita atas (kuning)', posisiKepala.namaBawah <= 0.1);
+  benar('semester/tahun ajaran tercetak di dalam pita atas (tosca)', posisiKepala.ujianBawah <= 0.1);
+  benar('semester/tahun ajaran rata kanan di dalam kartu', posisiKepala.ujianKanan >= 2);
 
-  console.log('== 5. Desain baru: pita navy + gelombang, foto bulat, isian titik-titik ==');
-  benar('setiap kartu punya pita navy atas', (await page.$$('.ku-gel-atas')).length === semuaKartu.length);
-  benar('setiap kartu punya gelombang bawah', (await page.$$('.ku-gel-bawah')).length === semuaKartu.length);
-  const warnaNavy = await page.evaluate(() => {
-    const p = document.querySelector('.ku-gel-atas path');
-    return p ? p.getAttribute('fill') : '';
+  console.log('== 5. Desain baru: pita kuning + tosca, foto sudut bulat, garis bawah padat ==');
+  benar('setiap kartu punya pita kuning-tosca atas', (await page.$$('.ku-pita-atas')).length === semuaKartu.length);
+  benar('setiap kartu punya pita bawah', (await page.$$('.ku-pita-bawah')).length === semuaKartu.length);
+  const warnaPita = await page.$eval('.ku-pita-atas', (e) => getComputedStyle(e).backgroundColor);
+  benar('pita memakai tosca rgb(62, 151, 172) (' + warnaPita + ')', warnaPita === 'rgb(62, 151, 172)');
+  const warnaKuning = await page.$eval('.ku-pita-atas', (e) => getComputedStyle(e, '::before').backgroundColor);
+  benar('bagian kuning rgb(246, 206, 67) (' + warnaKuning + ')', warnaKuning === 'rgb(246, 206, 67)');
+  const tinggiPita = await page.evaluate(() => {
+    const MM = 96 / 25.4;
+    const k = document.querySelector('.ku-kartu').getBoundingClientRect();
+    const a = document.querySelector('.ku-pita-atas').getBoundingClientRect();
+    const b = document.querySelector('.ku-pita-bawah').getBoundingClientRect();
+    return { atas: a.height / MM, bawah: b.height / MM };
   });
-  benar('pita memakai warna navy #16265c (' + warnaNavy + ')', warnaNavy.toLowerCase() === '#16265c');
-  const warnaGel = await page.evaluate(() => {
-    const p = [...document.querySelectorAll('.ku-gel-atas path')].map((e) => e.getAttribute('fill').toLowerCase());
-    return [...new Set(p)].filter((c) => c !== '#16265c');
-  });
-  benar('gelombang memakai biru muda (' + warnaGel.join(', ') + ')',
-    warnaGel.some((c) => c === '#a9c6e8' || c === '#cfe0f3'));
-  const warnaGelBawah = await page.evaluate(() =>
-    [...new Set([...document.querySelectorAll('.ku-gel-bawah path')].map((e) => e.getAttribute('fill').toLowerCase()))]);
-  benar('gelombang bawah biru navy + biru muda', warnaGelBawah.length >= 2);
+  dekat('pita atas 9 mm', tinggiPita.atas, 9, 0.4);
+  dekat('pita bawah 4.8 mm', tinggiPita.bawah, 4.8, 0.4);
+  const warnaJudul = await page.$eval('.ku-judul-kartu', (e) => getComputedStyle(e).color);
+  benar('judul kartu berwarna tosca (' + warnaJudul + ')', warnaJudul === 'rgb(44, 130, 153)');
+  const judulPotong = await page.$eval('.ku-judul-kartu', (e) => e.scrollWidth - e.clientWidth);
+  benar('judul "KARTU PESERTA UJIAN" tidak terpotong', judulPotong <= 1);
 
   const ukuranFoto = await page.evaluate(() => {
     const f = document.querySelector('.ku-foto');
     const cs = getComputedStyle(f);
     const b = f.getBoundingClientRect();
-    return { w: b.width, h: b.height, radius: parseFloat(cs.borderTopLeftRadius) };
+    return { w: b.width, h: b.height, radius: parseFloat(cs.borderTopLeftRadius),
+      border: parseFloat(cs.borderTopWidth) };
   });
-  dekat('foto berukuran 20 mm', ukuranFoto.w / MM, 20, 1);
-  benar('foto berbentuk BULAT (radius ' + Math.round(ukuranFoto.radius) + 'px ≥ setengah lebar)',
-    ukuranFoto.radius >= ukuranFoto.w / 2 - 1);
-  benar('setiap kartu punya foto bulat', (await page.$$('.ku-foto')).length === semuaKartu.length);
+  dekat('lebar foto 21 mm', ukuranFoto.w / MM, 21, 1);
+  dekat('tinggi foto 29 mm', ukuranFoto.h / MM, 29, 1);
+  benar('foto bersudut bulat (radius ' + Math.round(ukuranFoto.radius) + 'px), bukan bulat penuh',
+    ukuranFoto.radius >= 5 && ukuranFoto.radius < ukuranFoto.w / 2 - 1);
+  dekat('bingkai foto tosca 0.85 mm', ukuranFoto.border / MM, 0.85, 0.2);
+  benar('setiap kartu punya kotak foto', (await page.$$('.ku-foto')).length === semuaKartu.length);
   const adaFotoImg = await page.evaluate(() => {
     const i = [...document.querySelectorAll('.ku-foto img')];
     return i.filter((e) => e.complete && e.naturalWidth > 0).length;
@@ -188,8 +211,8 @@ async function ukurCetak(page) {
     const cs = getComputedStyle(e);
     return { gaya: cs.borderBottomStyle, lebar: cs.borderBottomWidth };
   }));
-  benar('nilai isian bergaris titik-titik (dotted)',
-    gayaNilai.every((g) => g.gaya === 'dotted' && parseFloat(g.lebar) > 0));
+  benar('nilai isian bergaris bawah PADAT (solid)',
+    gayaNilai.every((g) => g.gaya === 'solid' && parseFloat(g.lebar) > 0));
 
   const sandiTampil = await page.$$eval('.ku-sandi', (n) => n.map((e) => e.textContent.trim()));
   benar('sandi benar-benar tercetak pada kartu (' + (sandiTampil[0] || 'kosong') + ')',
@@ -204,19 +227,26 @@ async function ukurCetak(page) {
     return { kotak: e.getBoundingClientRect().width, svg: s.getBoundingClientRect().width,
       viewBox: s.getAttribute('viewBox') };
   });
-  dekat('kotak barcode QR 13 mm', ukuranQr.kotak / MM, 13, 1);
-  benar('kode QR sendiri ≥ 11 mm (' + (ukuranQr.svg / MM).toFixed(1) + ' mm)',
-    ukuranQr.svg / MM >= 11);
+  dekat('kotak barcode QR 12 mm', ukuranQr.kotak / MM, 12, 1);
+  benar('kode QR sendiri ≥ 10,5 mm (' + (ukuranQr.svg / MM).toFixed(1) + ' mm)',
+    ukuranQr.svg / MM >= 10.5);
   benar('barcode QR berisi matriks modul (viewBox ' + ukuranQr.viewBox + ')',
     /^0 0 \d+ \d+$/.test(ukuranQr.viewBox || ''));
   benar('barcode QR berada di dalam kartu pada media cetak',
     L.flatMap((l) => l.kartu).every((k) => k.qrDalam));
-  // Catatan kaki menumpang di atas gelombang navy → WAJIB berlatar putih agar tetap terbaca.
+  const qrDiPita = await page.evaluate(() => {
+    const q = document.querySelector('.ku-qr-kotak').getBoundingClientRect();
+    const p = document.querySelector('.ku-pita-bawah').getBoundingClientRect();
+    return q.bottom - p.top;
+  });
+  benar('barcode QR tidak menimpa pita bawah (' + Math.round(qrDiPita) + 'px jarak)',
+    qrDiPita <= 0);
+  // Catatan kaki berada di area putih kartu → WAJIB berlatar putih (bukan transparan).
   const latarCatatan = await page.$eval('.ku-catatan', (e) => {
     const cs = getComputedStyle(e);
     return { warna: cs.backgroundColor, border: cs.borderTopWidth };
   });
-  benar('catatan kaki berlatar putih agar terbaca di atas gelombang (' + latarCatatan.warna + ')',
+  benar('catatan kaki berlatar putih (' + latarCatatan.warna + ')',
     !/rgba\(0, 0, 0, 0\)|transparent/.test(latarCatatan.warna));
 
   console.log('== 7. Tanpa luapan mendatar ==');

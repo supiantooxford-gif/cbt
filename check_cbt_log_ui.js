@@ -36,10 +36,10 @@ const judul = (t) => console.log('\n\x1b[1m== ' + t + ' ==\x1b[0m');
   cek('menu "Log Aktivitas" ada di sidebar Super Admin', menu.includes('Log Aktivitas'), true);
   const lencana = await page.locator('aside.sidebar .nav-item b.nav-lencana').count();
   cek('menu Log Aktivitas memakai lencana jumlah online', lencana >= 1, true);
-  await Promise.all([page.waitForNavigation(), page.click('aside.sidebar a.nav-item[href="log.php"]')]);
-  cek('menu Log Aktivitas membuka halamannya', /log\.php/.test(page.url()), true);
+  await Promise.all([page.waitForNavigation(), page.click('aside.sidebar a.nav-item[href="log"]')]);
+  cek('menu Log Aktivitas membuka halamannya', /\/log(\?|$)/.test(page.url()), true);
   cek('judul halaman benar', (await page.locator('.topbar-judul b').first().textContent()).includes('Log Aktivitas'), true);
-  cek('menu Log Aktivitas menyala (aktif)', await page.locator('a.nav-item.on[href="log.php"]').count(), 1);
+  cek('menu Log Aktivitas menyala (aktif)', await page.locator('a.nav-item.on[href="log"]').count(), 1);
 
   judul('2. Bagian pengguna online');
   cek('tabel online ada', await page.locator('#tblOnline').count(), 1);

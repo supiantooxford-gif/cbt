@@ -72,10 +72,10 @@ const luapan = (page) => page.evaluate(() =>
   const ba = tautan.find((t) => t.teks === 'Berita Acara');
   benar('tombol "Daftar Hadir" ada di halaman operator', !!dh);
   benar('tombol "Berita Acara" ada di halaman operator', !!ba);
-  benar('tautan Daftar Hadir menuju cetak_daftar_hadir.php',
-    !!dh && /^cetak_daftar_hadir\.php\?id=\d+$/.test(dh.href || ''));
-  benar('tautan Berita Acara menuju cetak_berita_acara.php',
-    !!ba && /^cetak_berita_acara\.php\?id=\d+$/.test(ba.href || ''));
+  benar('tautan Daftar Hadir menuju cetak_daftar_hadir (alamat rapi)',
+    !!dh && /^cetak_daftar_hadir\?id=\d+$/.test(dh.href || ''));
+  benar('tautan Berita Acara menuju cetak_berita_acara (alamat rapi)',
+    !!ba && /^cetak_berita_acara\?id=\d+$/.test(ba.href || ''));
   const terlihat = await page.$$eval('.aksi-cetak a', (n) => n.filter((a) => a.offsetParent !== null).length);
   benar('kedua tombol terlihat tanpa membuka menu "Atur" (' + terlihat + ')', terlihat >= 2);
   const tinggiTombol = await page.$$eval('.aksi-cetak a', (n) => n.map((a) => a.getBoundingClientRect().height));

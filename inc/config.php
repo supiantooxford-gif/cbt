@@ -14,7 +14,7 @@ declare(strict_types=1);
 // Nama aplikasi tampil di halaman masuk, sidebar, footer, dan judul halaman.
 define('APP_NAME', 'Computer-Based Test (CBT)');
 define('APP_SUB', 'Aplikasi Ujian/Asesmen Berbasis Komputer');
-define('APP_VERSION', '1.30.0');
+define('APP_VERSION', '1.38.0');
 define('APP_AUTHOR', 'Supianto');
 define('APP_AUTHOR_JABATAN', 'Kepala MA. Sirojuth Tholibiin Mootilango');
 
@@ -80,6 +80,26 @@ define('AKTIVASI_REKENING_KET_MAKS', 400);
 // otomatis dikumpulkan. Permintaan pemilik: "Layar penuh + deteksi pindah tab + 3 pelanggaran
 // = otomatis dikumpulkan".
 define('UJIAN_MAKS_PELANGGARAN', 3);
+
+// ---------------------------------------------------------------------------------------------
+// ZONA WAKTU JADWAL UJIAN (WIB / WITA / WIT) — permintaan pemilik (v1.33.0):
+// *"Untuk pengaturan jam tambahkan WIB, WIT, WITA agar menyesuaikan dengan jam dimana lokasinya
+// dan komputer masing-masing."*
+//
+// ATURAN PENYIMPANAN (jangan diubah tanpa memeriksa seluruh pemakaian):
+//  - `ujian.mulai` & `ujian.selesai` SELALU disimpan pada zona server (`UJIAN_ZONA_SIMPAN`, WIB)
+//    sehingga seluruh pemeriksaan jadwal (gerbang siswa, lembar cetak, dashboard) tetap memakai
+//    satu acuan waktu yang sama seperti sebelumnya — data lama tidak perlu diubah.
+//  - `ujian.zona` menyimpan zona pilihan operator. Jam yang DIKETIK operator dibaca pada zona
+//    tersebut, lalu digeser ke zona simpan sebelum disimpan; saat ditampilkan digeser kembali.
+//  - Hanya WIB/WITA/WIT (tanpa DST) sehingga penggeseran cukup beda offset tetap.
+define('UJIAN_ZONA_SIMPAN', 'WIB');
+define('UJIAN_ZONA', [
+    'WIB'  => 7,   // Asia/Jakarta
+    'WITA' => 8,   // Asia/Makassar
+    'WIT'  => 9,   // Asia/Jayapura
+]);
+
 
 // Jenis-jenis soal yang didukung aplikasi (kode => label).
 define('JENIS_SOAL', [

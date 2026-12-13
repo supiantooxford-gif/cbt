@@ -40,7 +40,7 @@ if [ -z "${1:-}" ]; then
   rm -f "$KERJA"/data/cbt.sqlite* "$KERJA"/data/.schema_ok
   mkdir -p "$KERJA/data/sessions"; chmod 777 "$KERJA/data" "$KERJA/data/sessions" 2>/dev/null || true
   CBT_DB_FILE="$KERJA/data/cbt.sqlite" php -d extension=pdo -d extension=pdo_sqlite "$KERJA/fixture_cbt.php" >/dev/null
-  php -d extension=pdo -d extension=pdo_sqlite -S "127.0.0.1:$PORT" -t "$KERJA" > "/tmp/cbt_kembali_srv_$$.log" 2>&1 &
+  php -d extension=pdo -d extension=pdo_sqlite -S "127.0.0.1:$PORT" -t "$KERJA" "$DIR/../cbt_router.php" > "/tmp/cbt_kembali_srv_$$.log" 2>&1 &
   SRV_PID=$!
   for _i in $(seq 1 25); do
     curl -s -o /dev/null "http://127.0.0.1:$PORT/login.php" && break
@@ -73,7 +73,7 @@ masuk(){ # $1 jar $2 user $3 sandi
   curl -s -b "$1" -c "$1" -o /dev/null -d "csrf=$t" -d "username=$2" -d "password=$3" "$BASE/login.php"
 }
 
-TOMBOL='index.php?keluar=1'
+TOMBOL='./?keluar=1'
 LABEL_BANNER='Kembali ke Halaman Utama Super Admin'
 LABEL_TOPBAR='Kembali ke Super Admin'
 
@@ -96,7 +96,7 @@ cek "banner konteks Super Admin tampil tepat satu" "$(hitung "$DASH" "alert-kont
 cek "jumlah tombol kembali (bilah atas + banner) = 2" "$(hitung "$DASH" 'btn-kembali-super')" "2"
 cari2 "$DASH" "$LABEL_BANNER" "banner memuat label 'Kembali ke Halaman Utama Super Admin'"
 cari2 "$DASH" "$LABEL_TOPBAR" "bilah atas memuat label 'Kembali ke Super Admin'"
-cek "alamat tombol = index.php?keluar=1" "$(hitung "$DASH" "href=\"$TOMBOL\"")" "2"
+cek "alamat tombol = ./?keluar=1 (alamat rapi)" "$(hitung "$DASH" "href=\"$TOMBOL\"")" "2"
 cari2 "$DASH" 'Anda sedang' "banner menerangkan sedang mengelola sekolah"
 NAMA=$(sql "SELECT nama FROM sekolah WHERE id=$SID")
 cari2 "$DASH" "$NAMA" "banner menyebut nama sekolah yang sedang dikelola"

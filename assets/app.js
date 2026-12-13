@@ -251,7 +251,7 @@
       data.append('sesi', sesiId);
       data.append('sebab', sebab);
       data.append('csrf', csrf);
-      fetch('pelanggaran.php', { method: 'POST', body: data, headers: { 'X-Requested-With': 'fetch' } })
+      fetch('pelanggaran', { method: 'POST', body: data, headers: { 'X-Requested-With': 'fetch' } })
         .then(function (r) { return r.json(); })
         .then(function (j) {
           if (!j || !j.ok) { return; }
@@ -340,7 +340,7 @@
       data.append('soal', id);
       data.append('jawaban', jwb === null ? '' : JSON.stringify(jwb));
       data.append('csrf', csrf);
-      fetch('simpan_jawaban.php', { method: 'POST', body: data, headers: { 'X-Requested-With': 'fetch' } })
+      fetch('simpan_jawaban', { method: 'POST', body: data, headers: { 'X-Requested-With': 'fetch' } })
         .then(function (r) { return r.json(); })
         .then(function (j) {
           if (!j || !j.ok) { return; }
@@ -410,13 +410,13 @@
     });
 
     /* ---- simpan semua & kumpulkan */
-    // Jalur CADANGAN yang selalu bekerja: formulir biasa ke selesai.php (csrf + sesi + lanjut=1).
+    // Jalur CADANGAN yang selalu bekerja: formulir biasa ke selesai (csrf + sesi + lanjut=1).
     // Dipakai bila permintaan fetch menggantung atau gagal — pengumpulan jawaban tidak boleh
     // bergantung pada fetch/JSON saja.
     var formDarurat = $('#formKumpulDarurat');
     function kirimLewatForm() {
       if (formDarurat) { formDarurat.submit(); return true; }
-      window.location.href = 'selesai.php?sesi=' + encodeURIComponent(sesiId);
+      window.location.href = 'selesai?sesi=' + encodeURIComponent(sesiId);
       return false;
     }
 
@@ -441,7 +441,7 @@
         data.append('soal', id);
         data.append('jawaban', jwb === null ? '' : JSON.stringify(jwb));
         data.append('csrf', csrf);
-        fetch('simpan_jawaban.php', { method: 'POST', body: data, headers: { 'X-Requested-With': 'fetch' } })
+        fetch('simpan_jawaban', { method: 'POST', body: data, headers: { 'X-Requested-With': 'fetch' } })
           .catch(function () { /* diabaikan */ })
           .then(function () { sisa--; if (sisa <= 0) { clearTimeout(penjaga); beres(); } });
       });
@@ -461,7 +461,7 @@
         data.append('sesi', sesiId);
         data.append('csrf', csrf);
         data.append('alasan', pesan || '');
-        fetch('selesai.php', { method: 'POST', body: data, headers: { 'X-Requested-With': 'fetch' } })
+        fetch('selesai', { method: 'POST', body: data, headers: { 'X-Requested-With': 'fetch' } })
           .then(function (r) { return r.json(); })
           .then(function (j) {
             clearTimeout(darurat);
@@ -606,6 +606,142 @@
     });
   }
 
+  /* --------------------------------------------------------------- jendela "Atur" (popup) */
+  // v1.32.0 (permintaan pemilik): tombol "Atur" pada tabel Jadwal & Token membuka POPUP lebar
+  // (elemen <dialog>) — panel kecil di dalam sel tabel sebelumnya terlalu sempit untuk dilihat.
+  // Ditutup lewat tombol ✕ / tombol "Selesai" / klik latar / tombol Esc (bawaan <dialog>).
+  function tutupDialog(dlg) {
+    if (!dlg) { return; }
+    if (typeof dlg.close === 'function') { dlg.close(); } else { dlg.removeAttribute('open'); }
+  }
+  function bukaDialog(dlg) {
+    if (!dlg) { return; }
+    if (typeof dlg.showModal === 'function') { dlg.showModal(); }
+    else { dlg.setAttribute('open', ''); } // cadangan peramban lama
+  }
+  function initAtur() {
+    $$('[data-atur]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        bukaDialog(document.getElementById(b.getAttribute('data-atur') || ''));
+      });
+    });
+    $$('dialog.dlg-atur').forEach(function (dlg) {
+      dlg.addEventListener('click', function (ev) {
+        // Tombol penutup di dalam jendela
+        if (ev.target.closest && ev.target.closest('[data-tutup]')) { tutupDialog(dlg); return; }
+        // Klik pada latar gelap (di luar kotak isi) menutup jendela
+        if (ev.target === dlg) { tutupDialog(dlg); }
+      });
+    });
+  }
+
+  /* ------------------------------------------------------- ZONA WAKTU jadwal (WIB/WITA/WIT) */
+  // v1.33.0 (permintaan pemilik): *"Untuk pengaturan jam tambahkan WIB, WIT, WITA agar
+  // menyesuaikan dengan jam dimana lokasinya dan komputer masing-masing."*
+  //  - Ujian yang jadwalnya BELUM PERNAH diisi: zona komputer ini dipilih otomatis.
+  //  - Jadwal yang sudah tersimpan TIDAK diubah otomatis (zona tersimpan tetap dipakai).
+  //  - Bila operator mengganti zona, jam Mulai/Selesai digeser sebesar selisih zona sehingga
+  //    WAKTU PELAKSANAANNYA tidak berubah (server selalu menyimpan pada satu acuan: WIB).
+  function initZona() {
+    var offset = function (kode) { return ({ WIB: 7, WITA: 8, WIT: 9 })[kode] || 7; };
+    var zonaKomputer = function () {
+      var jam = -new Date().getTimezoneOffset() / 60; // WIB=7, WITA=8, WIT=9
+      return jam === 7 ? 'WIB' : (jam === 8 ? 'WITA' : (jam === 9 ? 'WIT' : ''));
+    };
+    var dua = function (n) { return (n < 10 ? '0' : '') + n; };
+    var geserIsian = function (dlg, menit) {
+      ['mulai', 'selesai'].forEach(function (nama) {
+        var inp = dlg.querySelector('input[name="' + nama + '"]');
+        if (!inp || !inp.value) { return; }
+        var d = new Date(inp.value + ':00'); // wall clock lokal (tanpa zona) -> digeser apa adanya
+        if (isNaN(d.getTime())) { return; }
+        d.setMinutes(d.getMinutes() + menit);
+        inp.value = d.getFullYear() + '-' + dua(d.getMonth() + 1) + '-' + dua(d.getDate())
+          + 'T' + dua(d.getHours()) + ':' + dua(d.getMinutes());
+      });
+    };
+    $$('select[data-zona]').forEach(function (sel) {
+      var zona = zonaKomputer();
+      if (zona) {
+        // Tandai pilihan yang sesuai komputer ini supaya operator tahu mengapa terpilih.
+        for (var i = 0; i < sel.options.length; i++) {
+          if (sel.options[i].value === zona && sel.options[i].textContent.indexOf('komputer') < 0) {
+            sel.options[i].textContent += ' \u00b7 komputer ini';
+          }
+        }
+        if (sel.getAttribute('data-ada-jadwal') === '0') {
+          sel.value = zona;
+          sel.setAttribute('data-zona-lama', zona);
+        }
+      }
+      sel.addEventListener('change', function () {
+        var dlg = sel.closest ? sel.closest('dialog') : null;
+        if (!dlg) { return; }
+        var lama = sel.getAttribute('data-zona-lama') || sel.value;
+        var beda = (offset(sel.value) - offset(lama)) * 60; // menit
+        if (beda !== 0) { geserIsian(dlg, beda); }
+        sel.setAttribute('data-zona-lama', sel.value);
+      });
+    });
+  }
+
+  /* --------------------------------------------------------------- LIHAT UJIAN (pantau peserta) */
+  // v1.33.0 (permintaan pemilik): tombol "Lihat Ujian" (di bawah "Atur") menampilkan peserta yang
+  // sedang mengerjakan: No, Nama Siswa, NISN, Kelas, Status, dan jumlah Pelanggaran (berapa kali
+  // membuka tab lain). Isi popup dimuat dari `pantau_ujian.php` dan DIPERBARUI setiap 15 detik
+  // selama popup terbuka, jadi operator dapat mengawasi tanpa memuat ulang halaman.
+  var PANTAU_MS = 15000;
+  function initPantau() {
+    var dlg = document.getElementById('dlgPantau');
+    if (!dlg) { return; }
+    var isi = document.getElementById('pantauIsi');
+    var sub = document.getElementById('pantauSub');
+    var ket = document.getElementById('pantauKet');
+    var idUjian = 0;
+    var timer = null;
+    var sedangMuat = false;
+
+    var muat = function () {
+      if (!idUjian || sedangMuat || !isi) { return; }
+      sedangMuat = true;
+      fetch('pantau_ujian?id=' + encodeURIComponent(idUjian), {
+        credentials: 'same-origin', headers: { 'X-Requested-With': 'fetch' }
+      }).then(function (r) {
+        if (!r.ok) { throw new Error('HTTP ' + r.status); }
+        return r.text();
+      }).then(function (html) {
+        isi.innerHTML = html;
+        if (ket) { ket.textContent = 'Diperbarui otomatis setiap 15 detik.'; }
+      }).catch(function () {
+        if (ket) {
+          ket.textContent = 'Gagal memuat data peserta. Periksa koneksi lalu tekan "Muat ulang".';
+        }
+      }).then(function () { sedangMuat = false; });
+    };
+    var henti = function () {
+      if (timer) { window.clearInterval(timer); timer = null; }
+    };
+
+    $$('[data-pantau]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var id = b.getAttribute('data-pantau') || '';
+        if (!/^[0-9]+$/.test(id)) { return; }
+        idUjian = id;
+        if (sub) { sub.textContent = b.getAttribute('data-judul') || ''; }
+        if (isi) { isi.innerHTML = '<p class="pantau-memuat">Memuat data peserta…</p>'; }
+        if (ket) { ket.textContent = 'Diperbarui otomatis setiap 15 detik.'; }
+        bukaDialog(dlg);
+        muat();
+        henti();
+        timer = window.setInterval(muat, PANTAU_MS);
+      });
+    });
+    var tombolMuat = dlg.querySelector('[data-pantau-muat]');
+    if (tombolMuat) { tombolMuat.addEventListener('click', muat); }
+    // Timer dihentikan saat popup ditutup (✕, "Selesai", klik latar, atau Esc).
+    dlg.addEventListener('close', henti);
+  }
+
   /* --------------------------------------------------------------- mulai */
   document.addEventListener('DOMContentLoaded', function () {
     initMenu();
@@ -615,5 +751,8 @@
     initImpor();
     initUjian();
     initHitungMundur();
+    initAtur();
+    initZona();
+    initPantau();
   });
 })();

@@ -36,7 +36,7 @@ rm -rf "$FIX"; mkdir -p "$FIX"
 php -d extension=pdo -d extension=pdo_sqlite "$KERJA/fixture_doc.php" "$FIX" >/dev/null
 printf 'Bukan dokumen Word.\n' > "$FIX/bukanword.doc"
 
-php -d extension=pdo -d extension=pdo_sqlite -S "127.0.0.1:$PORT" -t "$KERJA" > /tmp/cbt_impor_doc_ui_srv.log 2>&1 &
+php -d extension=pdo -d extension=pdo_sqlite -S "127.0.0.1:$PORT" -t "$KERJA" "$DIR/../cbt_router.php" > /tmp/cbt_impor_doc_ui_srv.log 2>&1 &
 SRV=$!
 trap 'kill $SRV 2>/dev/null || true; rm -rf "$FIX"' EXIT
 for i in $(seq 1 25); do

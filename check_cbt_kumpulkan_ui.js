@@ -43,7 +43,7 @@ async function bukaUjian(p) {
 
 async function tungguHasil(p, ms) {
   try {
-    await p.waitForURL(/selesai\.php\?sesi=/, { timeout: ms });
+    await p.waitForURL(/selesai\?sesi=/, { timeout: ms });
     return true;
   } catch (e) {
     console.log('     (waktu tunggu habis; URL sekarang: ' + p.url().replace(BASE, '') + ')');
@@ -78,7 +78,7 @@ async function tungguHasil(p, ms) {
     await p.click('#btnBatalKumpulkan');
     await p.waitForTimeout(200);
     benar('"Periksa Jawaban Dulu" menutup layar konfirmasi', !(await p.isVisible('#layarKumpulkan')));
-    benar('belum dikumpulkan setelah batal', !p.url().includes('selesai.php'));
+    benar('belum dikumpulkan setelah batal', !p.url().includes('/selesai'));
   }
 
   if (sken === 'tuntas') {

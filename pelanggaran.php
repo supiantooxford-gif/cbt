@@ -38,7 +38,7 @@ if (!$sesi) {
 }
 if ($sesi['status'] !== 'mengerjakan') {
     balas(['ok' => true, 'pelanggaran' => (int) $sesi['pelanggaran'], 'batas' => $batas,
-        'kumpulkan' => true, 'lanjut' => 'selesai.php?sesi=' . $sesiId]);
+        'kumpulkan' => true, 'lanjut' => tautan_rapi('selesai.php?sesi=' . $sesiId)]);
 }
 
 $jumlah = (int) $sesi['pelanggaran'] + 1;

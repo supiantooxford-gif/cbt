@@ -24,6 +24,7 @@ function bank_saring(): array
     return [
         'mapel'  => (int) ($_GET['mapel'] ?? 0),
         'ujian'  => (int) ($_GET['ujian'] ?? 0),
+        'kelas'  => (int) ($_GET['kelas'] ?? 0),
         'jenis'  => teks($_GET['jenis'] ?? '', 12),
         // Akun guru TIDAK dapat memilih guru penyusun lain: nilai kiriman diabaikan (penjaga memakai
         // PERAN, jadi guru yang belum tertaut ke baris `guru` pun tidak bisa melihat guru lain).
@@ -45,6 +46,18 @@ function bank_soal_list(array $f = []): array
     $p = [sekolah_id()];
     if ((int) ($f['mapel'] ?? 0) > 0) { $sql .= ' AND uj.mapel_id = ?'; $p[] = (int) $f['mapel']; }
     if ((int) ($f['ujian'] ?? 0) > 0) { $sql .= ' AND s.ujian_id = ?'; $p[] = (int) $f['ujian']; }
+    // Saringan KELAS: soal ikut bila ujian sumbernya menyasar kelas itu (`ujian_kelas`). Kelas
+    // diperiksa milik sekolah ini lebih dahulu — id kelas sekolah lain diabaikan, bukan dipakai
+    // menyaring (anti-IDOR).
+    if ((int) ($f['kelas'] ?? 0) > 0) {
+        $kid = (int) $f['kelas'];
+        $punya = (int) val('SELECT COUNT(*) FROM kelas WHERE id = ? AND sekolah_id = ?',
+            [$kid, sekolah_id()], 0);
+        if ($punya > 0) {
+            $sql .= ' AND uj.id IN (SELECT uk.ujian_id FROM ujian_kelas uk WHERE uk.kelas_id = ?)';
+            $p[] = $kid;
+        }
+    }
     if (($f['jenis'] ?? '') !== '' && array_key_exists((string) $f['jenis'], JENIS_SOAL)) {
         $sql .= ' AND s.jenis = ?';
         $p[] = (string) $f['jenis'];
@@ -116,6 +129,7 @@ function bank_label_saring(array $f): array
             [(int) $f['ujian'], sekolah_id()], '-');
     }
     if (($f['jenis'] ?? '') !== '') { $out[] = 'Jenis soal: ' . jenis_soal_label((string) $f['jenis']); }
+    if ((int) ($f['kelas'] ?? 0) > 0) { $out[] = 'Kelas: ' . kelas_nama((int) $f['kelas']); }
     if ((int) ($f['guru'] ?? 0) > 0) {
         $out[] = 'Guru penyusun: ' . (string) val('SELECT nama FROM guru WHERE id = ? AND sekolah_id = ?',
             [(int) $f['guru'], sekolah_id()], '-');

@@ -19,7 +19,7 @@ require_once __DIR__ . '/helpers.php';
 // sekolah (permintaan pemilik), jadi tidak ada lagi yang dimuat di sini.
 
 /** Naikkan angka ini setiap kali skema berubah agar migrasi ikut dijalankan. */
-const SCHEMA_VERSION = '10';
+const SCHEMA_VERSION = '11';
 
 /**
  * Penjaga "penanda skema bisa lebih baru daripada isi basis data".
@@ -39,9 +39,10 @@ const SCHEMA_KOLOM_WAJIB = [
         'eguru_id', 'eguru_tarik'],
     'users'   => ['sekolah_id', 'role', 'guru_id', 'siswa_id', 'foto', 'aktif', 'sandi_eguru', 'sandi_info'],
     'guru'    => ['sekolah_id', 'aktif', 'nuptk', 'jabatan'],
-    'siswa'   => ['sekolah_id', 'kelas_id', 'aktif', 'nama_ayah', 'nama_ibu', 'status', 'tanggal_status'],
+    // v1.38.0: `foto` WAJIB terdaftar — pas foto siswa (dari e-GURU) dipakai Kartu Peserta Ujian.
+    'siswa'   => ['sekolah_id', 'kelas_id', 'aktif', 'nama_ayah', 'nama_ibu', 'status', 'tanggal_status', 'foto'],
     'mapel'   => ['kktp'],
-    'ujian'   => ['kktp', 'token', 'token_dibuat'],
+    'ujian'   => ['kktp', 'token', 'token_dibuat', 'zona'],
     'soal'    => ['ujian_id', 'jenis', 'opsi', 'jawaban', 'skor', 'gambar'],
     'sesi_ujian' => ['pelanggaran', 'status', 'nilai'],
 ];
@@ -340,6 +341,7 @@ CREATE TABLE IF NOT EXISTS ujian (
     status TEXT NOT NULL DEFAULT 'draft',
     mulai TEXT,
     selesai TEXT,
+    zona TEXT NOT NULL DEFAULT 'WIB',
     token TEXT,
     token_dibuat TEXT,
     dibuat TEXT,
@@ -556,6 +558,16 @@ function migrasi(PDO $pdo): void
     // aplikasi e-PKKM. TIDAK ada kolom baru pada tabel lama — hanya DUA tabel baru
     // (`log_aktivitas` & `sesi_aktif`) yang sudah dibuat di `buat_tabel()` di atas dan didaftarkan
     // pada SCHEMA_TABEL_WAJIB, sehingga basis data lama langsung memilikinya saat migrasi ini jalan.
+
+    // ---------------------------------------------------------------- v11: ZONA WAKTU JADWAL
+    // Permintaan pemilik (v1.33.0): *"Untuk pengaturan jam tambahkan WIB, WIT, WITA agar
+    // menyesuaikan dengan jam dimana lokasinya dan komputer masing-masing."*
+    //
+    // `ujian.zona` = zona yang dipakai operator saat MENGISI jadwal (WIB/WITA/WIT). Jam tetap
+    // disimpan pada zona server (WIB) supaya seluruh pemeriksaan jadwal & lembar cetak tidak
+    // berubah; halaman menggeser jam ke zona ini hanya untuk ditampilkan. Baris lama otomatis
+    // bernilai 'WIB' (sama dengan perilaku sebelumnya) — tidak ada data yang diubah.
+    db_add_column($pdo, 'ujian', 'zona', "TEXT NOT NULL DEFAULT 'WIB'");
 }
 
 /**

@@ -27,7 +27,7 @@ q("UPDATE users SET password = ? WHERE username = ?", [password_hash("'"$SANDI"'
 q("UPDATE sekolah SET aktivasi = ?, aktif_sampai = ?, aktivasi_pada = NULL, aktivasi_ke = 1 WHERE id = 1",
   ["percobaan", date("Y-m-d H:i:s", time() + 30 * 86400)]);'
 
-php -d extension=pdo -d extension=pdo_sqlite -S "127.0.0.1:$PORT" -t "$KERJA" > /tmp/cbt_akt_ui.log 2>&1 &
+php -d extension=pdo -d extension=pdo_sqlite -S "127.0.0.1:$PORT" -t "$KERJA" "$DIR/../cbt_router.php" > /tmp/cbt_akt_ui.log 2>&1 &
 SRV=$!
 trap 'kill $SRV 2>/dev/null || true' EXIT
 for i in $(seq 1 25); do
